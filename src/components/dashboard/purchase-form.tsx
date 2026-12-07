@@ -1,9 +1,10 @@
 "use client"
 
-import { useActionState } from "react"
+import { useActionState, useRef, useState } from "react"
 import { PencilLineIcon, PlusIcon } from "lucide-react"
 
 import { savePurchase } from "@/app/actions"
+import { CardSelectField } from "@/components/dashboard/card-select-field"
 import {
   ExpenseFormLayout,
   useExpenseForm,
@@ -16,16 +17,11 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { suggestFirstInstallmentMonth } from "@/lib/cards"
+import { formatMonthLabel } from "@/lib/purchases"
 import type {
   CardRecord,
   PurchaseFormState,
@@ -47,6 +43,25 @@ type PurchaseFormProps = {
   onStatusChange: (status: ExpenseFormStatus) => void
 }
 
+/**
+ * A new purchase starts with the first installment month suggested by its
+ * card's closing day. This happens before the form snapshots its initial
+ * values, so an untouched form is never marked as a dirty draft.
+ */
+function withSuggestedFirstInstallmentMonth(
+  initialValues: PurchaseFormValues,
+  cards: CardRecord[],
+  isEditing: boolean
+) {
+  if (isEditing) {
+    return initialValues
+  }
+
+  const card = cards.find((item) => item.id === initialValues.cardId)
+  const suggestion = suggestFirstInstallmentMonth(initialValues.purchaseDate, card)
+  return suggestion ? { ...initialValues, firstInstallmentMonth: suggestion } : initialValues
+}
+
 function FieldError({ message }: { message?: string }) {
   if (!message) {
     return null
@@ -65,8 +80,36 @@ export function PurchaseForm({
   onStatusChange,
 }: PurchaseFormProps) {
   const [state, formAction, pending] = useActionState(savePurchase, initialState)
-  const form = useExpenseForm(initialValues, pending, state, onStatusChange)
+  const [formInitialValues] = useState(() =>
+    withSuggestedFirstInstallmentMonth(initialValues, cards, isEditing)
+  )
+  const form = useExpenseForm(formInitialValues, pending, state, onStatusChange)
   const { values, onFieldChange, setFieldValue } = form
+  const [pickedCard, setPickedCard] = useState<CardRecord | null>(null)
+  // Once the month is edited by hand, card and date changes stop overriding it.
+  const monthEditedRef = useRef(false)
+  const selectedCard =
+    pickedCard?.id === values.cardId
+      ? pickedCard
+      : cards.find((card) => card.id === values.cardId)
+  const suggestedMonth = suggestFirstInstallmentMonth(values.purchaseDate, selectedCard)
+
+  function applySuggestion(card: CardRecord | undefined, purchaseDate: string) {
+    if (monthEditedRef.current) {
+      return
+    }
+
+    const suggestion = suggestFirstInstallmentMonth(purchaseDate, card)
+    if (suggestion) {
+      setFieldValue("firstInstallmentMonth", suggestion)
+    }
+  }
+
+  function handleCardChange(card: CardRecord) {
+    setPickedCard(card)
+    setFieldValue("cardId", card.id)
+    applySuggestion(card, values.purchaseDate)
+  }
   const title = isEditing ? "Editar compra" : "Nova compra parcelada"
   const description = "Cadastre compras antigas ou atuais. O andamento das parcelas é calculado pelo mês inicial."
 
@@ -112,39 +155,13 @@ export function PurchaseForm({
         </FieldContent>
       </Field>
 
-      <Field data-invalid={Boolean(state.fieldErrors?.cardId) || undefined}>
-        <FieldLabel htmlFor={fieldId("cardId")}>Cartão</FieldLabel>
-        <FieldContent>
-          <Select
-            id={fieldId("cardId")}
-            name="cardId"
-            value={values.cardId}
-            onValueChange={(value) => setFieldValue("cardId", value ?? "")}
-          >
-            <SelectTrigger
-              className="w-full"
-              aria-invalid={Boolean(state.fieldErrors?.cardId) || undefined}
-            >
-              <SelectValue placeholder="Selecione um cartão">
-                {cards.find((card) => card.id === values.cardId)?.name}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {cards.map((card) => (
-                  <SelectItem key={card.id} value={card.id}>
-                    {card.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            A estrutura já aceita mais de um cartão quando você quiser expandir.
-          </FieldDescription>
-          <FieldError message={state.fieldErrors?.cardId} />
-        </FieldContent>
-      </Field>
+      <CardSelectField
+        cards={cards}
+        error={state.fieldErrors?.cardId}
+        id={fieldId("cardId")}
+        value={values.cardId}
+        onCardChange={handleCardChange}
+      />
 
       <Field data-invalid={Boolean(state.fieldErrors?.purchaseDate) || undefined}>
         <FieldLabel htmlFor={fieldId("purchaseDate")}>Data da compra</FieldLabel>
@@ -154,7 +171,10 @@ export function PurchaseForm({
             name="purchaseDate"
             type="date"
             value={values.purchaseDate}
-            onChange={onFieldChange}
+            onChange={(event) => {
+              onFieldChange(event)
+              applySuggestion(selectedCard, event.target.value)
+            }}
             aria-invalid={Boolean(state.fieldErrors?.purchaseDate) || undefined}
             enterKeyHint="next"
             required
@@ -175,7 +195,10 @@ export function PurchaseForm({
             name="firstInstallmentMonth"
             type="month"
             value={values.firstInstallmentMonth}
-            onChange={onFieldChange}
+            onChange={(event) => {
+              monthEditedRef.current = true
+              onFieldChange(event)
+            }}
             aria-invalid={
               Boolean(state.fieldErrors?.firstInstallmentMonth) || undefined
             }
@@ -183,7 +206,30 @@ export function PurchaseForm({
             required
           />
           <FieldDescription>
-            Esse campo decide em que mês a compra começa a pesar no total mensal.
+            {suggestedMonth && selectedCard?.closing_day ? (
+              values.firstInstallmentMonth === suggestedMonth ? (
+                <>Sugerido pelo fechamento do cartão, no dia {selectedCard.closing_day}.</>
+              ) : (
+                <>
+                  Pelo fechamento do cartão, no dia {selectedCard.closing_day}, a 1ª
+                  parcela cairia em {formatMonthLabel(suggestedMonth).toLowerCase()}.{" "}
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="xs"
+                    className="h-auto px-0 align-baseline"
+                    onClick={() => {
+                      monthEditedRef.current = false
+                      setFieldValue("firstInstallmentMonth", suggestedMonth)
+                    }}
+                  >
+                    Usar sugestão
+                  </Button>
+                </>
+              )
+            ) : (
+              "Esse campo decide em que mês a compra começa a pesar no total mensal."
+            )}
           </FieldDescription>
           <FieldError message={state.fieldErrors?.firstInstallmentMonth} />
         </FieldContent>

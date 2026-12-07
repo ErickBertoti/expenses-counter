@@ -17,6 +17,8 @@ import {
   MonthlyExpenseDisabledToggleButton,
   PurchaseDisabledToggleButton,
 } from "@/components/dashboard/delete-purchase-button"
+import { CardInvoiceSummary } from "@/components/dashboard/card-invoice-summary"
+import { CardsManager } from "@/components/dashboard/cards-manager"
 import { MonthlyAnalytics } from "@/components/dashboard/monthly-analytics"
 import { MonthlyExportPanel } from "@/components/dashboard/monthly-export-panel"
 import { PurchaseFilters } from "@/components/dashboard/purchase-filters"
@@ -488,7 +490,7 @@ export function MobileDashboardShell({
           </Badge>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap gap-2">
           <Button
             type="button"
             size="lg"
@@ -498,6 +500,11 @@ export function MobileDashboardShell({
             <ListFilterIcon data-icon="inline-start" />
             Filtros
           </Button>
+          <CardsManager
+            cards={dashboard.cards}
+            usage={dashboard.cardUsage}
+            triggerSize="lg"
+          />
         </div>
       </section>
 
@@ -523,6 +530,13 @@ export function MobileDashboardShell({
           helper="Custos recorrentes habilitados nos filtros."
         />
       </section>
+
+      <CardInvoiceSummary
+        filters={dashboard.filters}
+        invoices={dashboard.cardInvoices}
+        monthLabel={dashboard.focusSummary.month_label}
+        variant="mobile"
+      />
 
       <section className="rounded-lg border border-border bg-card p-4">
         <div className="flex items-center gap-2 rounded-lg border border-border bg-muted p-1">

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { createClient } from "@/lib/server"
 import { buildMonthlyExportModel } from "@/lib/monthly-export"
 import { buildDashboardAnalytics } from "@/lib/analytics"
+import { buildCardInvoiceSummaries, countCardUsage } from "@/lib/cards"
 import { buildExpenseComposerData } from "@/lib/expense-composer-data"
 import {
   buildReturnToPath,
@@ -204,6 +205,12 @@ export async function getDashboardData(
     (monthlyExpense) => !monthlyExpense.is_disabled
   ).length
   const defaultCard = cards.find((card) => card.is_default) ?? cards[0]
+  const cardInvoices = buildCardInvoiceSummaries({
+    breakdown: focusExportBreakdown,
+    cards,
+    purchases: purchasesWithProgress,
+  })
+  const cardUsage = countCardUsage(purchaseRecords, monthlyExpenseRecords)
 
   return {
     composerData: buildExpenseComposerData({
@@ -217,6 +224,8 @@ export async function getDashboardData(
     analytics,
     activePurchaseCount,
     activeMonthlyExpenseCount,
+    cardInvoices,
+    cardUsage,
     cards,
     defaultCard,
     filters,

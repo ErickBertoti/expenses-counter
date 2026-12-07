@@ -4,6 +4,7 @@ import { useActionState } from "react"
 import { CalendarClockIcon, PencilLineIcon } from "lucide-react"
 
 import { saveMonthlyExpense } from "@/app/actions"
+import { CardSelectField } from "@/components/dashboard/card-select-field"
 import {
   ExpenseFormLayout,
   useExpenseForm,
@@ -17,14 +18,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import type {
   CardRecord,
@@ -130,36 +123,13 @@ export function MonthlyExpenseForm({
         </FieldContent>
       </Field>
 
-      <Field data-invalid={Boolean(state.fieldErrors?.cardId) || undefined}>
-        <FieldLabel htmlFor={fieldId("cardId")}>Cartão</FieldLabel>
-        <FieldContent>
-          <Select
-            id={fieldId("cardId")}
-            name="cardId"
-            value={values.cardId}
-            onValueChange={(value) => setFieldValue("cardId", value ?? "")}
-          >
-            <SelectTrigger
-              className="w-full"
-              aria-invalid={Boolean(state.fieldErrors?.cardId) || undefined}
-            >
-              <SelectValue placeholder="Selecione um cartão">
-                {cards.find((card) => card.id === values.cardId)?.name}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {cards.map((card) => (
-                  <SelectItem key={card.id} value={card.id}>
-                    {card.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldError message={state.fieldErrors?.cardId} />
-        </FieldContent>
-      </Field>
+      <CardSelectField
+        cards={cards}
+        error={state.fieldErrors?.cardId}
+        id={fieldId("cardId")}
+        value={values.cardId}
+        onCardChange={(card) => setFieldValue("cardId", card.id)}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field data-invalid={Boolean(state.fieldErrors?.startMonth) || undefined}>

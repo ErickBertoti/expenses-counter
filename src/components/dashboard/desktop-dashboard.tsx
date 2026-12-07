@@ -12,6 +12,8 @@ import {
   MonthlyExpenseDisabledToggleButton,
   PurchaseDisabledToggleButton,
 } from "@/components/dashboard/delete-purchase-button"
+import { CardInvoiceSummary } from "@/components/dashboard/card-invoice-summary"
+import { CardsManager } from "@/components/dashboard/cards-manager"
 import { MonthlyAnalytics } from "@/components/dashboard/monthly-analytics"
 import { MonthlyExportPanel } from "@/components/dashboard/monthly-export-panel"
 import { PurchaseFilters } from "@/components/dashboard/purchase-filters"
@@ -118,6 +120,7 @@ export function DesktopDashboard({
                 <CalendarClockIcon data-icon="inline-start" />
                 Mensalidade
               </ExpenseComposerLink>
+              <CardsManager cards={dashboard.cards} usage={dashboard.cardUsage} />
             </div>
             <Badge
               variant="secondary"
@@ -176,6 +179,12 @@ export function DesktopDashboard({
                 />
               </div>
             </section>
+
+            <CardInvoiceSummary
+              filters={dashboard.filters}
+              invoices={dashboard.cardInvoices}
+              monthLabel={dashboard.focusSummary.month_label}
+            />
 
             <MonthlyAnalytics
               analytics={dashboard.analytics}
