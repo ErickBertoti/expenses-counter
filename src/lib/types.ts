@@ -3,8 +3,34 @@ export type CardRecord = {
   user_id: string
   name: string
   is_default: boolean
+  closing_day: number | null
+  due_day: number | null
+  is_archived: boolean
   created_at: string
   updated_at: string
+}
+
+export type CardInvoiceSummary = {
+  card_id: string
+  card_name: string
+  is_default: boolean
+  is_archived: boolean
+  closing_day: number | null
+  due_day: number | null
+  /** ISO date (YYYY-MM-DD) of this month's due date, when the card has a due day. */
+  due_date: string | null
+  month_total_cents: number
+  item_count: number
+  remaining_amount_cents: number
+}
+
+export type CardFormField = "name" | "closingDay" | "dueDay"
+
+export type CardFormState = {
+  status: "idle" | "error" | "success"
+  message?: string
+  fieldErrors?: Partial<Record<CardFormField, string>>
+  card?: CardRecord
 }
 
 export type PurchaseRecord = {

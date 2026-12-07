@@ -192,7 +192,7 @@ export function PurchaseFilters({
                     <SelectItem value="all">Todos os cartões</SelectItem>
                     {cards.map((card) => (
                       <SelectItem key={card.id} value={card.id}>
-                        {card.name}
+                        {card.is_archived ? `${card.name} (arquivado)` : card.name}
                       </SelectItem>
                     ))}
                   </SelectGroup>

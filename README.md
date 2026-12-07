@@ -8,6 +8,7 @@ The interface is in Brazilian Portuguese. The [live app](https://expenses-counte
 
 - **Installment tracking:** calculates paid and remaining installments, remaining balance, final month and status for each purchase.
 - **Recurring expenses:** monthly costs are added to every month they apply to.
+- **Multiple cards:** create, rename, archive and delete cards. Each card can have a closing and a due day, which suggest the month of a purchase's first installment. The dashboard shows how much is due on each card in the selected month.
 - **Monthly view:** totals, charts and the items that make up each month, with filters by description, status, month and card.
 - **Export:** copy a month's summary as text or as an image, download it as a PNG or share it.
 - **Reversible changes:** purchases and recurring expenses can be disabled and re-enabled without being deleted.
