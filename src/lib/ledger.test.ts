@@ -183,4 +183,25 @@ describe("card bills", () => {
         .afterBills
     ).toBe(82000)
   })
+  it("keeps subtracting bills left open in earlier months, but not from before tracking began", () => {
+    const earlier = ["2026-10", "2026-11", month].map((m) => ({ month: m, invoices }))
+    const view = (rows: Entry[], limit: number | null = null) =>
+      summarize(rows, "2027-01", limit, invoices, earlier)
+    expect(view([start])).toMatchObject({
+      outstanding: 15000,
+      carried: [{ month, open: 15000 }],
+      afterBills: 70000,
+    })
+    expect(view([start, payment])).toMatchObject({
+      carried: [{ month, open: 10000 }],
+      afterBills: 70000,
+    })
+    expect(view([start, { ...payment, settles: true }])).toMatchObject({
+      carried: [],
+      afterBills: 80000,
+    })
+    expect(view([])).toMatchObject({ carried: [], afterBills: null, outstanding: 15000 })
+    // Seen from December itself, only December counts.
+    expect(summarize([start], month, null, invoices, earlier).afterBills).toBe(85000)
+  })
 })

@@ -92,11 +92,36 @@ export function reconcile(entries: Entry[]) {
   return { estimated, last, intervals, ordered }
 }
 
+/** A month's invoices with what was already paid on each and what is still open. */
+function settle(entries: Entry[], month: string, invoices: CardInvoiceSummary[]) {
+  const payments = entries.filter(
+    (e) => e.kind === "payment" && e.invoice_month === month + "-01"
+  )
+  return invoices.map((invoice) => {
+    const matching = payments.filter((e) => e.card_id === invoice.card_id)
+    const paid = matching.reduce((sum, e) => sum + e.amount_cents, 0)
+    const open = matching.some((e) => e.settles)
+      ? 0
+      : Math.max(0, invoice.month_total_cents - paid)
+    return { ...invoice, paid, open }
+  })
+}
+
+function totalOpen(bills: { open: number }[]) {
+  return bills.reduce((sum, bill) => sum + bill.open, 0)
+}
+
+/**
+ * `earlier` holds the invoices of the months before `month`. Bills from before the
+ * first reported balance are ignored: nothing was tracked then, so having no payment
+ * on record does not mean they are still open.
+ */
 export function summarize(
   entries: Entry[],
   month: string,
   limit: number | null,
-  invoices: CardInvoiceSummary[]
+  invoices: CardInvoiceSummary[],
+  earlier: { month: string; invoices: CardInvoiceSummary[] }[] = []
 ) {
   const { estimated, last, intervals, ordered } = reconcile(entries)
   const movements = ordered
@@ -114,18 +139,19 @@ export function summarize(
     .filter((row) => row.total)
     .sort((a, b) => b.total - a.total)
   const spent = byCategory.reduce((sum, row) => sum + row.total, 0)
-  const payments = entries.filter(
-    (e) => e.kind === "payment" && e.invoice_month === month + "-01"
-  )
-  const bills = invoices.map((invoice) => {
-    const matching = payments.filter((e) => e.card_id === invoice.card_id)
-    const paid = matching.reduce((sum, e) => sum + e.amount_cents, 0)
-    const open = matching.some((e) => e.settles)
-      ? 0
-      : Math.max(0, invoice.month_total_cents - paid)
-    return { ...invoice, paid, open }
-  })
-  const outstanding = bills.reduce((sum, b) => sum + b.open, 0)
+  const bills = settle(entries, month, invoices)
+  const outstanding = totalOpen(bills)
+  const trackedSince = ordered
+    .find((e) => e.kind === "balance")
+    ?.occurred_at.slice(0, 7)
+  const carried = earlier
+    .filter((row) => trackedSince && row.month >= trackedSince && row.month < month)
+    .map((row) => ({
+      month: row.month,
+      open: totalOpen(settle(entries, row.month, row.invoices)),
+    }))
+    .filter((row) => row.open)
+    .sort((a, b) => a.month.localeCompare(b.month))
   const gaps = intervals.filter((i) => i.difference && i.to.occurred_at.startsWith(month))
   const unknownOut = gaps.reduce((sum, g) => sum - Math.min(0, g.difference), 0)
   return {
@@ -135,7 +161,9 @@ export function summarize(
     unknownOut,
     bills,
     outstanding,
-    afterBills: estimated === null ? null : estimated - outstanding,
+    carried,
+    afterBills:
+      estimated === null ? null : estimated - outstanding - totalOpen(carried),
     balances: ordered.filter((e) => e.kind === "balance").reverse(),
     movements,
     byCategory,
