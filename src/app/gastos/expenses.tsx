@@ -76,10 +76,12 @@ function MobileActions({ add }: { add: () => void }) {
 
 export function Expenses({
   summary: s,
+  limitMonth,
   now,
   names,
 }: {
   summary: Summary
+  limitMonth: string | null
   now: string
   names: Record<string, string>
 }) {
@@ -197,7 +199,12 @@ export function Expenses({
               size="sm"
               variant="outline"
               onClick={() =>
-                setDraft({ kind: "limit", month, amount: s.limit ?? undefined })
+                setDraft({
+                  kind: "limit",
+                  month,
+                  amount: s.limit ?? undefined,
+                  inherited: limitMonth !== month,
+                })
               }
             >
               {s.limit === null ? "Definir limite" : "Editar limite"}
@@ -213,6 +220,9 @@ export function Expenses({
           <p className={muted}>
             {money(s.spent)} gastos{" "}
             {s.limit !== null ? "de " + money(s.limit) : "no dia a dia"}
+            {limitMonth && limitMonth !== month && (
+              <> · limite definido em {formatMonthLabel(limitMonth)}</>
+            )}
           </p>
           {s.unknownOut > 0 && (
             <p className="text-sm text-destructive">
@@ -226,6 +236,17 @@ export function Expenses({
           <p className={muted}>
             {money(s.outstanding)} em aberto · {formatMonthLabel(month)}
           </p>
+          {s.carried.map((row) => (
+            <p key={row.month} className="text-sm">
+              Mais {money(row.open)} em aberto de{" "}
+              <Link
+                href={"/gastos?month=" + row.month}
+                className="font-medium underline underline-offset-4"
+              >
+                {formatMonthLabel(row.month)}
+              </Link>
+            </p>
+          ))}
         </Card>
       </div>
       {!!s.gaps.length && (

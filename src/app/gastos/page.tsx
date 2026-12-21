@@ -6,6 +6,7 @@ import { getCardData } from "@/lib/dashboard"
 import { localTime, summarize } from "@/lib/ledger"
 import {
   buildMonthlyBreakdowns,
+  compareMonthKeys,
   emptyMonthlyBreakdown,
   getCurrentMonthKey,
   isValidMonthKey,
@@ -36,27 +37,42 @@ export default async function ExpensesPage({
     readEntries(client, user.id),
     client
       .from("spending_limits")
-      .select("amount_cents")
+      .select("month, amount_cents")
       .eq("user_id", user.id)
-      .eq("month", month + "-01")
+      // A limit stays in force until a later month sets another one.
+      .lte("month", month + "-01")
+      .order("month", { ascending: false })
+      .limit(1)
       .maybeSingle(),
     getCardData(user.id, current),
   ])
   if (limit.error) throw new Error("Não foi possível carregar o limite.")
+  const breakdowns = buildMonthlyBreakdowns({
+    focusMonth: month,
+    referenceMonthKey: current,
+    purchases,
+    monthlyExpenses,
+  })
   const breakdown =
-    buildMonthlyBreakdowns({
-      focusMonth: month,
-      referenceMonthKey: current,
-      purchases,
-      monthlyExpenses,
-    }).find((row) => row.month === month) ?? emptyMonthlyBreakdown(month)
-  const invoices = buildCardInvoiceSummaries({ breakdown, cards, purchases })
-  const summary = summarize(entries, month, limit.data?.amount_cents ?? null, invoices)
+    breakdowns.find((row) => row.month === month) ?? emptyMonthlyBreakdown(month)
+  const summary = summarize(
+    entries,
+    month,
+    limit.data?.amount_cents ?? null,
+    buildCardInvoiceSummaries({ breakdown, cards, purchases }),
+    breakdowns
+      .filter((row) => compareMonthKeys(row.month, month) < 0)
+      .map((row) => ({
+        month: row.month,
+        invoices: buildCardInvoiceSummaries({ breakdown: row, cards, purchases }),
+      }))
+  )
   return (
     <main className="mx-auto w-full max-w-6xl p-4 pb-24 sm:p-6 lg:p-8">
       <AccountTabs expenses />
       <Expenses
         summary={summary}
+        limitMonth={limit.data?.month.slice(0, 7) ?? null}
         now={localTime(now)}
         names={Object.fromEntries(cards.map((c) => [c.id, c.name]))}
       />

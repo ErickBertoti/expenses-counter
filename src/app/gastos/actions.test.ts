@@ -1,7 +1,8 @@
-import { beforeEach, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createClient } from "@/lib/server"
 import { revalidatePath } from "next/cache"
 import { changeAccount } from "./actions"
+import { fakeClient } from "./fake-client"
 
 vi.mock("@/lib/server", () => ({ createClient: vi.fn() }))
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }))
@@ -86,4 +87,68 @@ it("rejects impossible dates, negative cash flows and invalid limits", async () 
     expect(await changeAccount(input)).toBeTruthy()
   }
   expect(createClient).not.toHaveBeenCalled()
+})
+
+describe("correcting the time of a balance", () => {
+  const other = "1714c698-ce03-4743-b138-456819b65312"
+  const at = (time: string) => `2025-01-10T${time}:00.000`
+  function setup(fail?: Parameters<typeof fakeClient>[1]) {
+    const base = { user_id: "owner", included: false, amount_cents: 5000 }
+    const rows = [
+      { ...base, id, kind: "balance", occurred_at: at("14:30"), amount_cents: 100000 },
+      { ...base, id: "in", kind: "expense", occurred_at: at("14:30"), included: true },
+      { ...base, id: "paid", kind: "payment", occurred_at: at("14:30"), included: true },
+      { ...base, id: "after", kind: "expense", occurred_at: at("14:30") },
+      { ...base, id: other, kind: "balance", occurred_at: at("08:00") },
+      { ...base, id: "early", kind: "expense", occurred_at: at("08:00"), included: true },
+      {
+        ...base,
+        id: "foreign",
+        user_id: "someone",
+        kind: "expense",
+        occurred_at: at("14:30"),
+        included: true,
+      },
+    ]
+    vi.mocked(createClient).mockResolvedValue(
+      fakeClient({ account_entries: rows }, fail)
+    )
+    return () => Object.fromEntries(rows.map((r) => [r.id, r.occurred_at.slice(11, 16)]))
+  }
+  const change = (time: string) =>
+    changeAccount({ kind: "balance", id, occurred_at: at(time), amount_cents: "1000" })
+  const initial = {
+    [id]: "14:30",
+    in: "14:30",
+    paid: "14:30",
+    after: "14:30",
+    [other]: "08:00",
+    early: "08:00",
+    foreign: "14:30",
+  }
+
+  it.each(["14:00", "15:00"])("moves only its own included entries to %s", async (to) => {
+    const times = setup()
+    expect(await change(to)).toBeNull()
+    expect(times()).toEqual({ ...initial, [id]: to, in: to, paid: to })
+  })
+  it("leaves every entry alone when only the amount changes", async () => {
+    const times = setup()
+    expect(await change("14:30")).toBeNull()
+    expect(times()).toEqual(initial)
+  })
+  it("restores its entries, and no others, when the new time is already taken", async () => {
+    const times = setup(({ values }) =>
+      values?.kind === "balance" ? { code: "23505", message: "duplicate" } : null
+    )
+    expect(await change("08:00")).toBe("Já existe um saldo nesse horário.")
+    expect(times()).toEqual(initial)
+  })
+  it("changes nothing when the entries cannot be moved first", async () => {
+    const times = setup(({ filters }) =>
+      filters.includes("included") ? { message: "offline" } : null
+    )
+    expect(await change("14:00")).toBeTruthy()
+    expect(times()).toEqual(initial)
+  })
 })

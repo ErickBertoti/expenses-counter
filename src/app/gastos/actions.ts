@@ -56,6 +56,70 @@ const schema = z.discriminatedUnion("kind", [
   }),
 ])
 
+type Client = Awaited<ReturnType<typeof createClient>>
+type BalanceChange = { kind: "balance"; occurred_at: string; amount_cents: number }
+
+/**
+ * Entries marked "já estava no saldo" are stored at the exact time of their balance,
+ * so they have to move with it: left after a balance that moved earlier, they would be
+ * subtracted a second time. The two writes are not atomic, so they run in the order
+ * that keeps those entries on or before the balance if the second one fails.
+ */
+async function updateBalance(
+  client: Client,
+  user_id: string,
+  id: string,
+  values: BalanceChange
+) {
+  const table = () => client.from("account_entries")
+  const save = () =>
+    table()
+      .update(values)
+      .eq("id", id)
+      .eq("user_id", user_id)
+      .eq("kind", "balance")
+      .select("user_id")
+      .maybeSingle()
+  const current = await table()
+    .select("occurred_at")
+    .eq("id", id)
+    .eq("user_id", user_id)
+    .eq("kind", "balance")
+    .maybeSingle()
+  if (current.error || !current.data) return { data: null, error: current.error }
+
+  const from = normalizeTime(current.data.occurred_at)
+  const to = values.occurred_at
+  if (from === to) return save()
+  const moveIncluded = () =>
+    table()
+      .update({ occurred_at: to })
+      .eq("user_id", user_id)
+      .eq("included", true)
+      .eq("occurred_at", from)
+      .select("id")
+
+  if (to > from) {
+    const saved = await save()
+    if (!saved.error && saved.data) await moveIncluded()
+    return saved
+  }
+  const moved = await moveIncluded()
+  if (moved.error) return { data: null, error: moved.error }
+  const saved = await save()
+  if ((saved.error || !saved.data) && moved.data.length) {
+    // Undo by id: another balance may already have its own entries at this time.
+    await table()
+      .update({ occurred_at: from })
+      .eq("user_id", user_id)
+      .in(
+        "id",
+        moved.data.map((row) => row.id)
+      )
+  }
+  return saved
+}
+
 export async function changeAccount(input: unknown) {
   const result = schema.safeParse(input)
   if (!result.success)
@@ -90,7 +154,14 @@ export async function changeAccount(input: unknown) {
           : [values.kind]
       return entries.update(values).eq("id", id).eq("user_id", user_id).in("kind", kinds)
     }
-    const { data, error } = await mutation().select("user_id").maybeSingle()
+    const { data, error } =
+      record.kind === "balance" && record.id
+        ? await updateBalance(client, user_id, record.id, {
+            kind: record.kind,
+            occurred_at: record.occurred_at,
+            amount_cents: record.amount_cents,
+          })
+        : await mutation().select("user_id").maybeSingle()
     if (error?.code === "23505") return "Já existe um saldo nesse horário."
     if (error || !data) return failed
     revalidateFinances()

@@ -15,6 +15,8 @@ export type Draft = {
   amount?: number
   card?: string
   month: string
+  /** The limit in force was set in an earlier month, so there is none here to delete. */
+  inherited?: boolean
 }
 
 export function Editor({
@@ -141,10 +143,16 @@ export function Editor({
           <p>
             {card && names[card] + " · "}
             {formatMonthLabel(month)}
+            {kind === "limit" && !deleting && " em diante, até você mudar"}
           </p>
         ) : null}
         {deleting ? (
-          <p>Confirmar exclusão? Os totais serão recalculados.</p>
+          <p>
+            Confirmar exclusão?{" "}
+            {kind === "limit"
+              ? "Se houver um limite de um mês anterior, ele volta a valer."
+              : "Os totais serão recalculados."}
+          </p>
         ) : (
           <>
             {daily && (
@@ -260,7 +268,7 @@ export function Editor({
           </p>
         )}
         <div className="flex gap-3">
-          {isEdit && (
+          {isEdit && !draft.inherited && (
             <Button
               type="button"
               variant="outline"
