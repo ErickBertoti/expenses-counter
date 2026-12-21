@@ -13,7 +13,7 @@ import type {
 const PERSISTED_MONTH_PATTERN = /^\d{4}-\d{2}$/
 const CALCULATED_MONTH_PATTERN = /^\d{4,6}-\d{2}$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
-const APP_TIME_ZONE = "America/Sao_Paulo"
+export const APP_TIME_ZONE = "America/Sao_Paulo"
 const MIN_CALCULATED_MONTH_YEAR = 1
 const MAX_CALCULATED_MONTH_YEAR = 999999
 const MAX_AMOUNT_CENTS = 2_147_483_647

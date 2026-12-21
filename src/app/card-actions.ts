@@ -1,6 +1,6 @@
 "use server"
 
-import { revalidatePath } from "next/cache"
+import { revalidateFinances } from "@/lib/revalidate-finances"
 import { z } from "zod"
 
 import { createClient } from "@/lib/server"
@@ -138,7 +138,7 @@ export async function saveCard(
     }
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   return { status: "success", card: card as CardRecord }
 }
 
@@ -187,7 +187,7 @@ export async function setDefaultCard(cardId: string): Promise<CardActionResult> 
     return error("Não foi possível trocar o cartão padrão agora.")
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   return { status: "success" }
 }
 
@@ -232,7 +232,7 @@ export async function setCardArchived(
     )
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   return { status: "success" }
 }
 
@@ -262,7 +262,7 @@ export async function deleteCard(cardId: string): Promise<CardActionResult> {
     return error("O cartão padrão não pode ser excluído. Escolha outro cartão padrão antes.")
   }
 
-  const [purchaseCount, monthlyExpenseCount] = await Promise.all([
+  const [purchaseCount, monthlyExpenseCount, paymentCount] = await Promise.all([
     supabase
       .from("purchases")
       .select("id", { count: "exact", head: true })
@@ -273,13 +273,18 @@ export async function deleteCard(cardId: string): Promise<CardActionResult> {
       .select("id", { count: "exact", head: true })
       .eq("card_id", cardId)
       .eq("user_id", user.id),
+    supabase
+      .from("account_entries")
+      .select("id", { count: "exact", head: true })
+      .eq("card_id", cardId)
+      .eq("user_id", user.id),
   ])
 
-  if (purchaseCount.error || monthlyExpenseCount.error) {
+  if (paymentCount.error || purchaseCount.error || monthlyExpenseCount.error) {
     return error("Não foi possível excluir o cartão agora.")
   }
 
-  const entryCount = (purchaseCount.count ?? 0) + (monthlyExpenseCount.count ?? 0)
+  const entryCount = (purchaseCount.count ?? 0) + (monthlyExpenseCount.count ?? 0) + (paymentCount.count ?? 0)
   if (entryCount > 0) {
     return error(
       `Esse cartão tem ${describeEntryCount(entryCount)}. Arquive o cartão em vez de excluir.`
@@ -302,6 +307,6 @@ export async function deleteCard(cardId: string): Promise<CardActionResult> {
     return error("Não foi possível excluir o cartão agora.")
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   return { status: "success" }
 }

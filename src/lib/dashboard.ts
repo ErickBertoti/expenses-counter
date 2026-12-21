@@ -1,3 +1,4 @@
+import { readPaymentCards } from "./account-data"
 import { redirect } from "next/navigation"
 
 import { createClient } from "@/lib/server"
@@ -95,25 +96,11 @@ async function getMonthlyExpenses(userId: string) {
   return data as MonthlyExpenseRecord[]
 }
 
-export async function getDashboardData(
-  searchParams: Record<string, string | string[] | undefined>
-) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) {
-    redirect("/auth/login")
-  }
-
-  const filters = parseDashboardFilters(searchParams)
-  const currentMonth = getCurrentMonthKey()
-
+export async function getCardData(userId: string, currentMonth: string) {
   const [cards, purchaseRecords, monthlyExpenseRecords] = await Promise.all([
-    getOrCreateCards(user.id),
-    getPurchases(user.id),
-    getMonthlyExpenses(user.id),
+    getOrCreateCards(userId),
+    getPurchases(userId),
+    getMonthlyExpenses(userId),
   ])
 
   const cardNameById = new Map(cards.map((card) => [card.id, card.name]))
@@ -130,6 +117,43 @@ export async function getDashboardData(
       cardNameById.get(monthlyExpense.card_id) ?? "Cartão"
     )
   )
+  return {
+    cards,
+    purchaseRecords,
+    monthlyExpenseRecords,
+    purchasesWithProgress,
+    monthlyExpensesWithCard,
+  }
+}
+
+export async function getDashboardData(
+  searchParams: Record<string, string | string[] | undefined>
+) {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    redirect("/auth/login")
+  }
+
+  const filters = parseDashboardFilters(searchParams)
+  const currentMonth = getCurrentMonthKey()
+
+  const [
+    {
+      cards,
+      purchaseRecords,
+      monthlyExpenseRecords,
+      purchasesWithProgress,
+      monthlyExpensesWithCard,
+    },
+    payments,
+  ] = await Promise.all([
+    getCardData(user.id, currentMonth),
+    readPaymentCards(supabase, user.id),
+  ])
   const filteredPurchases = sortPurchasesForDashboard(
     filterPurchases(purchasesWithProgress, filters)
   )
@@ -210,7 +234,7 @@ export async function getDashboardData(
     cards,
     purchases: purchasesWithProgress,
   })
-  const cardUsage = countCardUsage(purchaseRecords, monthlyExpenseRecords)
+  const cardUsage = countCardUsage(purchaseRecords, monthlyExpenseRecords, payments)
 
   return {
     composerData: buildExpenseComposerData({
@@ -242,4 +266,7 @@ export async function getDashboardData(
   }
 }
 
-export type DashboardData = Omit<Awaited<ReturnType<typeof getDashboardData>>, "composerData">
+export type DashboardData = Omit<
+  Awaited<ReturnType<typeof getDashboardData>>,
+  "composerData"
+>

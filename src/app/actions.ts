@@ -1,6 +1,7 @@
 "use server"
 
-import { revalidatePath, refresh } from "next/cache"
+import { refresh } from "next/cache"
+import { revalidateFinances } from "@/lib/revalidate-finances"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { z } from "zod"
@@ -417,7 +418,7 @@ export async function savePurchase(
     }
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   redirect(sanitizeRedirectPath(redirectTo))
 }
 
@@ -514,7 +515,7 @@ export async function saveMonthlyExpense(
     }
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   redirect(sanitizeRedirectPath(redirectTo))
 }
 
@@ -546,7 +547,7 @@ export async function setPurchaseDisabled(purchaseId: string, disabled: boolean)
     )
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   refresh()
 }
 
@@ -581,7 +582,7 @@ export async function setMonthlyExpenseDisabled(
     )
   }
 
-  revalidatePath("/", "page")
+  revalidateFinances()
   refresh()
 }
 

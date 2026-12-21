@@ -228,6 +228,7 @@ describe("deleteCard", () => {
     const { builders } = setupClient({
       cards: [{ data: { id: "card-2", is_default: false } }],
       purchases: [{ count: 2 }],
+      account_entries: [{ count: 0 }],
       monthly_expenses: [{ count: 1 }],
     })
 
@@ -248,10 +249,21 @@ describe("deleteCard", () => {
     expect(result).toMatchObject({ status: "error" })
   })
 
+  it("protects cards used only by payments", async () => {
+    setupClient({
+      cards: [{ data: { id: "card-2", is_default: false } }],
+      purchases: [{ count: 0 }],
+      monthly_expenses: [{ count: 0 }],
+      account_entries: [{ count: 1 }],
+    })
+    expect(await deleteCard("card-2")).toMatchObject({ status: "error", message: expect.stringContaining("1 lançamento") })
+  })
+
   it("deletes an empty card", async () => {
     const { builders } = setupClient({
       cards: [{ data: { id: "card-2", is_default: false } }, { data: { id: "card-2" } }],
       purchases: [{ count: 0 }],
+      account_entries: [{ count: 0 }],
       monthly_expenses: [{ count: 0 }],
     })
 
@@ -267,6 +279,7 @@ describe("deleteCard", () => {
     setupClient({
       cards: [{ data: { id: "card-2", is_default: false } }, { error: { code: "23503" } }],
       purchases: [{ count: 0 }],
+      account_entries: [{ count: 0 }],
       monthly_expenses: [{ count: 0 }],
     })
 

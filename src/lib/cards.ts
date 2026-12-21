@@ -86,14 +86,15 @@ export function getSelectableCards(cards: CardRecord[], currentCardId?: string) 
   return cards.filter((card) => !card.is_archived || card.id === currentCardId)
 }
 
-/** How many purchases and monthly expenses use each card. */
+/** How many purchases, monthly expenses and payments use each card. */
 export function countCardUsage(
   purchases: Pick<PurchaseRecord, "card_id">[],
-  monthlyExpenses: Pick<MonthlyExpenseRecord, "card_id">[]
+  monthlyExpenses: Pick<MonthlyExpenseRecord, "card_id">[],
+  payments: { card_id: string }[] = []
 ) {
   const usage: Record<string, number> = {}
 
-  for (const record of [...purchases, ...monthlyExpenses]) {
+  for (const record of [...purchases, ...monthlyExpenses, ...payments]) {
     usage[record.card_id] = (usage[record.card_id] ?? 0) + 1
   }
 

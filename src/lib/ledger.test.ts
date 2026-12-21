@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest"
+import { localTime, parseBalance, reconcile, summarize, type Entry } from "./ledger"
+import { buildCardInvoiceSummaries, countCardUsage } from "./cards"
+import {
+  buildMonthlyBreakdowns,
+  buildPurchaseWithProgress,
+  parseCurrencyInputToCents,
+} from "./purchases"
+
+function entry(kind: Entry["kind"], amount_cents: number, time: string): Entry {
+  return {
+    kind,
+    amount_cents,
+    id: kind + time,
+    occurred_at: "2026-" + time + ":00",
+    included: false,
+    settles: false,
+    card_id: null,
+    invoice_month: null,
+    description: null,
+    category: kind === "expense" ? "Mercado" : null,
+  }
+}
+const start = entry("balance", 100000, "12-07T08:00")
+const market = entry("expense", 8000, "12-07T09:00")
+const lunch = entry("expense", 2000, "12-07T12:00")
+const end = entry("balance", 78000, "12-09T18:00")
+const month = "2026-12"
+
+describe("reconciliation", () => {
+  it("explains a previous interval without changing the current balance", () => {
+    const monday = [start, market, lunch]
+    expect(reconcile(monday).estimated).toBe(90000)
+    const wednesday = [end, ...monday]
+    expect(reconcile(wednesday)).toMatchObject({
+      estimated: 78000,
+      intervals: [{ difference: -12000 }],
+    })
+    const cinema = entry("expense", 7000, "12-08T17:00")
+    expect(summarize([...wednesday, cinema], month, null, [])).toMatchObject({
+      estimated: 78000,
+      unknownOut: 5000,
+      spent: 17000,
+      free: null,
+    })
+  })
+  it("orders same-day records around each observation and treats equal times as after by default", () => {
+    const prior = entry("expense", 900, "12-07T07:00")
+    expect(reconcile([prior]).estimated).toBeNull()
+    const next = entry("balance", 95000, "12-07T10:00")
+    const same = entry("expense", 5000, "12-07T10:00")
+    expect(reconcile([prior, same, next, start])).toMatchObject({
+      estimated: 90000,
+      intervals: [{ difference: -5000 }],
+    })
+    expect(reconcile([prior, { ...same, included: true }, next, start])).toMatchObject({
+      estimated: 95000,
+      intervals: [{ difference: 0 }],
+    })
+  })
+  it("recalculates both neighbors after correction and merges intervals after deletion", () => {
+    const final = entry("balance", 80000, "12-10T12:00")
+    expect(reconcile([start, { ...end, amount_cents: 70000 }, final])).toMatchObject({
+      estimated: 80000,
+      intervals: [{ difference: -30000 }, { difference: 10000 }],
+    })
+    expect(reconcile([start, final]).intervals[0].difference).toBe(-20000)
+  })
+  it("accepts zero and negative balances without relaxing regular inputs", () => {
+    expect(parseBalance("R$ -1.234,56")).toBe(-123456)
+    expect(parseBalance("0")).toBe(0)
+    expect(parseCurrencyInputToCents("-20")).toBeNull()
+    expect(
+      reconcile([
+        { ...start, amount_cents: 0 },
+        market,
+        entry("income", 500, "12-08T09:00"),
+      ]).estimated
+    ).toBe(-7500)
+  })
+  it("uses São Paulo at midnight and assigns a gap to its closing month", () => {
+    expect(localTime(new Date("2027-01-01T02:59:59.100Z"))).toBe(
+      "2026-12-31T23:59:59.100"
+    )
+    expect(localTime(new Date("2027-01-01T03:00:00Z"))).toBe("2027-01-01T00:00:00.000")
+    const rows = [
+      entry("balance", 90000, "11-30T22:00"),
+      entry("expense", 2000, "11-30T23:00"),
+      end,
+    ]
+    expect(summarize(rows, month, 0, [])).toMatchObject({
+      unknownOut: 10000,
+      free: 0,
+      estimated: 78000,
+    })
+    expect(summarize(rows, "2026-11", 1000, [])).toMatchObject({
+      unknownOut: 0,
+      free: -1000,
+      estimated: 78000,
+    })
+  })
+})
+
+describe("card bills", () => {
+  const card = {
+    id: "a",
+    name: "PIX",
+    user_id: "u",
+    is_default: true,
+    is_archived: false,
+    closing_day: null,
+    due_day: null,
+    created_at: "",
+    updated_at: "",
+  }
+  const purchases = [
+    buildPurchaseWithProgress(
+      {
+        id: "p",
+        user_id: "u",
+        card_id: "a",
+        description: "Compra",
+        purchase_date: "2026-11-15",
+        first_installment_month: "2026-12-01",
+        installment_count: 2,
+        total_amount_cents: 30000,
+        notes: null,
+        is_disabled: false,
+        created_at: "",
+        updated_at: "",
+      },
+      card.name,
+      month
+    ),
+  ]
+  const [breakdown] = buildMonthlyBreakdowns({
+    purchases,
+    monthlyExpenses: [],
+    referenceMonthKey: month,
+  })
+  const invoices = buildCardInvoiceSummaries({ cards: [card], purchases, breakdown })
+  const payment = {
+    ...entry("payment", 5000, "12-10T14:00"),
+    invoice_month: "2026-12-01",
+    card_id: "a",
+  }
+  it("reserves installments without debiting the account until payment, then deducts only once", () => {
+    expect(summarize([start], month, 20000, invoices)).toMatchObject({
+      estimated: 100000,
+      afterBills: 85000,
+      free: 20000,
+    })
+    expect(summarize([start, payment], month, 20000, invoices)).toMatchObject({
+      estimated: 95000,
+      outstanding: 10000,
+      afterBills: 85000,
+      free: 20000,
+      byCategory: [],
+    })
+    const rest = { ...payment, amount_cents: 10000 }
+    expect(
+      summarize([start, payment, rest, market], month, 20000, invoices)
+    ).toMatchObject({
+      estimated: 77000,
+      outstanding: 0,
+      afterBills: 77000,
+      free: 12000,
+      byCategory: [{ category: "Mercado", total: 8000 }],
+    })
+    expect(countCardUsage([], [], [payment])).toEqual({ a: 1 })
+  })
+  it("matches by invoice month and card, supports lower final or higher actual bills", () => {
+    const other = { ...payment, invoice_month: "2027-01-01" }
+    expect(
+      summarize([start, other, { ...payment, card_id: "b" }], month, null, invoices)
+        .outstanding
+    ).toBe(15000)
+    expect(
+      summarize([start, { ...payment, settles: true }], month, null, invoices).afterBills
+    ).toBe(95000)
+    expect(
+      summarize([start, { ...payment, amount_cents: 18000 }], month, null, invoices)
+        .afterBills
+    ).toBe(82000)
+  })
+})

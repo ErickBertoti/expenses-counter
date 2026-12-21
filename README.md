@@ -1,6 +1,6 @@
 # Expenses Counter
 
-A personal dashboard for credit card installments and recurring monthly expenses. It replaces a spreadsheet and answers four questions: how much is due this month, which purchases are still being paid, when each one ends and how much is left to pay.
+A personal dashboard for credit card installments, recurring bills, bank balances and everyday spending.
 
 The interface is in Brazilian Portuguese. The [live app](https://expenses-counter-pi.vercel.app) requires sign-in.
 
@@ -13,6 +13,20 @@ The interface is in Brazilian Portuguese. The [live app](https://expenses-counte
 - **Export:** copy a month's summary as text or as an image, download it as a PNG or share it.
 - **Reversible changes:** purchases and recurring expenses can be disabled and re-enabled without being deleted.
 - **Desktop and mobile layouts:** each screen size has its own interface, with drawers and cards on mobile.
+
+## Meus gastos
+
+Switch between **Cartões** (`/`) and **Meus gastos** (`/gastos`) on desktop or mobile. There is no bank connection.
+
+- **Saldo estimado** starts at the latest manually reported balance, including zero or negative values. Only subsequent cash flows affect it. The balance remains current when browsing other months. After three calendar days the app suggests updating it.
+- **Histórico de saldos** lets you correct or delete any observation. Each new observation closes the previous interval. Differences appear in the closing month with their sign and both timestamps. Entering a forgotten expense inside that interval explains part of the difference without changing today's balance. Earlier activity remains in the monthly history.
+- Dates and times use São Paulo civil time. Use **Já estava no saldo que informei** to place an entry immediately before the latest observation that day. Otherwise the actual time determines the interval, with ties placed after the observation.
+- **Contas a pagar** uses the same installment and recurring totals as Cartões. Only a payment changes cash. The payment date controls cash history and the invoice month controls the outstanding amount. Partial payments leave a remainder unless you explicitly settle a smaller final bill. Tap a payment to edit or delete it.
+- **Livre para gastar** subtracts everyday expenses from an optional limit set separately for each month. Invoice payments are listed separately and excluded from category totals and the limit. Unidentified outflows trigger a warning.
+
+### Updating an existing deployment
+
+Before merging the app change, run [the additive migration](supabase/migrations/20261221120000_account_ledger.sql) in the SQL Editor. Both pages read the new tables. After manual application, run [the version insert](supabase/manual/register_account_ledger.sql) and then [the verification query](supabase/manual/verify_account_ledger.sql). Expect two rows with every boolean true. Merge only after verification. Skip the manual insert if the Supabase CLI already recorded the version.
 
 ## Technical highlights
 
