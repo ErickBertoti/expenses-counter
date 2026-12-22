@@ -1,5 +1,6 @@
 import type { createClient } from "./server"
 import type { Entry } from "./ledger"
+import type { Receivable } from "./receivables"
 
 type Client = Awaited<ReturnType<typeof createClient>>
 
@@ -33,6 +34,18 @@ export function readEntries(client: Client, user: string) {
       .order("id")
       .range(start, end)
       .overrideTypes<Entry[], { merge: false }>()
+  )
+}
+
+export function readReceivables(client: Client, user: string) {
+  return readPages((start, end) =>
+    client
+      .from("receivables")
+      .select("*")
+      .eq("user_id", user)
+      .order("id")
+      .range(start, end)
+      .overrideTypes<Receivable[], { merge: false }>()
   )
 }
 

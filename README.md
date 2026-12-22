@@ -16,7 +16,7 @@ The interface is in Brazilian Portuguese. The [live app](https://expenses-counte
 
 ## Meus gastos
 
-Switch between **Cartões** (`/`) and **Meus gastos** (`/gastos`) on desktop or mobile. There is no bank connection.
+Switch between **Cartões** (`/`), **Meus gastos** (`/gastos`) and **A receber** (`/receber`) on desktop or mobile. There is no bank connection.
 
 - **Saldo estimado** starts at the latest manually reported balance, including zero or negative values. Only subsequent cash flows affect it. The balance remains current when browsing other months. After three calendar days the app suggests updating it.
 - **Histórico de saldos** lets you correct or delete any observation. Each new observation closes the previous interval. Differences appear in the closing month with their sign and both timestamps. Entering a forgotten expense inside that interval explains part of the difference without changing today's balance. Entries marked as already included follow a balance whose time you correct. Earlier activity remains in the monthly history.
@@ -24,9 +24,74 @@ Switch between **Cartões** (`/`) and **Meus gastos** (`/gastos`) on desktop or 
 - **Contas a pagar** uses the same installment and recurring totals as Cartões. Only a payment changes cash. The payment date controls cash history and the invoice month controls the outstanding amount. Partial payments leave a remainder unless you explicitly settle a smaller final bill. Tap a payment to edit or delete it. **Após as contas do mês** also subtracts bills still open from earlier months, starting in the month of your first reported balance.
 - **Livre para gastar** subtracts everyday expenses from an optional limit. A limit applies from the month you set it until a later month sets another one. Invoice payments are listed separately and excluded from category totals and the limit. Unidentified outflows trigger a warning.
 
+## A receber
+
+Tracks what other people owe.
+
+- **Dividir com alguém**, in the forms for expenses and card purchases, splits the amount in equal parts, by amount or by percentage. Leftover cents stay on your side. An expense and its split are saved in one transaction.
+- The whole amount still leaves the account, or stays on the invoice. For an everyday expense, only your part counts toward categories and **Livre para gastar**.
+- **Nova cobrança** records a debt that did not come from a registered expense.
+- **Recebi** records full or partial payments as income linked to the debt. A split, an expense or a debt with a payment on record cannot be removed until that payment is deleted.
+
 ### Updating an existing deployment
 
-Before merging the app change, run [the additive migration](supabase/migrations/20261221120000_account_ledger.sql) in the SQL Editor. Both pages read the new tables. After manual application, run [the version insert](supabase/manual/register_account_ledger.sql) and then [the verification query](supabase/manual/verify_account_ledger.sql). Expect two rows with every boolean true. Merge only after verification. Skip the manual insert if the Supabase CLI already recorded the version.
+Run the migrations that are still missing in the SQL Editor, in order and before merging the app change, because every page reads the new tables. After each one, run its version insert and then its verification query, which must return only true values.
+
+| Migration | Version insert | Verification |
+| --- | --- | --- |
+| [account_ledger](supabase/migrations/20261221120000_account_ledger.sql) | [register](supabase/manual/register_account_ledger.sql) | [verify](supabase/manual/verify_account_ledger.sql) |
+| [receivables](supabase/migrations/20261221190000_receivables.sql) | [register](supabase/manual/register_receivables.sql) | [verify](supabase/manual/verify_receivables.sql) |
+
+Skip the version insert if the Supabase CLI already recorded it.
+
+## iOS app
+
+A native SwiftUI app for iPhone lives in [`ios`](ios). It talks to Supabase directly, with the same account and row level security as the site, so it does not depend on Vercel.
+
+- **Tabs:** Meus gastos, Cartões and A receber. Charts, export and card management are only on the site for now.
+- **Widgets:** *Saldo e após as contas* and *A receber*. They show a summary the app saves after each update, with its time. Changes made on the site appear when the app opens or when iOS runs its background refresh.
+- **Dynamic Island:** *Modo compras* adds up items while you shop and shows what is left of the month's limit. *Fatura vence hoje* starts at 9:00 on a card's due day while its bill is open. It needs a due day on the card, and paying there only records the payment.
+
+### Shared rules
+
+The calculations exist twice: in `src/lib` and in `ios/FinanceKit`. [`ios-fixtures.test.ts`](src/lib/ios-fixtures.test.ts) writes what the site calculates to JSON files that the Swift tests also check. After changing a rule on purpose, update both sides:
+
+```bash
+npm test -- -u
+```
+
+```bash
+swift test --package-path ios/FinanceKit
+```
+
+### Installing on an iPhone
+
+You need Xcode 27, an iPhone with iOS 27 and an Apple account added to Xcode.
+
+1. Create the private settings, which git ignores, and fill in the values:
+
+   ```bash
+   cp ios/Config/Local.example.xcconfig ios/Config/Local.xcconfig
+   ```
+
+2. Open `ios/Despesas.xcodeproj`, choose the **Despesas** scheme and your iPhone, and run.
+3. The first time, trust the developer on the iPhone in Ajustes › Geral › VPN e Gerenciamento de Dispositivo.
+
+With a free Apple account the app stops opening after 7 days. Run it again from Xcode to renew it. Data and sign-in are kept.
+
+### Testing without real data
+
+The **Despesas (teste local)** scheme only talks to a Supabase running on your computer, with the fictional account in [`supabase/seed.sql`](supabase/seed.sql). It needs Docker.
+
+```bash
+npx supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
+```
+
+Copy the publishable key it prints to `LOCAL_SUPABASE_PUBLISHABLE_KEY` in `Local.xcconfig`. The same key also turns on the tests that write to the local database:
+
+```bash
+LOCAL_SUPABASE_KEY=sb_publishable_... swift test --package-path ios/FinanceKit
+```
 
 ## Technical highlights
 
@@ -38,7 +103,7 @@ Before merging the app change, run [the additive migration](supabase/migrations/
 
 ## Tech stack
 
-Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth and PostgreSQL) · Zod · Vitest · Vercel
+Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth and PostgreSQL) · Zod · Vitest · Vercel · SwiftUI · WidgetKit · ActivityKit
 
 ## Running locally
 

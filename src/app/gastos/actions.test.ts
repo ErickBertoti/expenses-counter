@@ -152,3 +152,117 @@ describe("correcting the time of a balance", () => {
     expect(times()).toEqual(initial)
   })
 })
+
+describe("sharing expenses and being paid back", () => {
+  const rpc = vi.fn()
+  const from = vi.fn(() => query)
+  const debtId = "2714c698-ce03-4743-b138-456819b65313"
+  const expense = {
+    kind: "expense",
+    occurred_at: "2025-01-10T12:00:00",
+    amount_cents: "90",
+    description: "Pizza",
+    category: "Lazer",
+    included: false,
+  }
+  const receipt = {
+    ...expense,
+    kind: "receipt",
+    amount_cents: "30",
+    receivable_id: debtId,
+    description: "Ana · Pizza",
+  }
+  beforeEach(() => {
+    rpc.mockResolvedValue({ data: id, error: null })
+    vi.mocked(createClient).mockResolvedValue({
+      auth: { getUser: async () => ({ data: { user: { id: "owner" } } }) },
+      from,
+      rpc,
+    } as unknown as Awaited<ReturnType<typeof createClient>>)
+  })
+
+  it("saves an expense and its split in a single call", async () => {
+    const split = {
+      mode: "percent",
+      rows: [
+        { id: debtId, person: "Ana", value: "50" },
+        { person: "Beto", value: "12,5%" },
+      ],
+    }
+    expect(await changeAccount({ ...expense, id, split })).toBeNull()
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("save_entry", {
+      p_id: id,
+      p_kind: "expense",
+      p_occurred_at: "2025-01-10T12:00:00.000",
+      p_included: false,
+      p_amount_cents: 9000,
+      p_description: "Pizza",
+      p_category: "Lazer",
+      p_parts: [
+        { id: debtId, person: "Ana", amount_cents: 4500 },
+        { person: "Beto", amount_cents: 1125 },
+      ],
+    })
+    expect(query.insert).not.toHaveBeenCalled()
+    expect(revalidatePath).toHaveBeenCalledWith("/receber", "page")
+  })
+  it("refuses a split larger than the expense and drops it from an income", async () => {
+    const split = { mode: "amount", rows: [{ person: "Ana", value: "90,01" }] }
+    expect(await changeAccount({ ...expense, split })).toContain("somam mais")
+    expect(rpc).not.toHaveBeenCalled()
+    expect(await changeAccount({ ...expense, kind: "income", split })).toBeNull()
+    expect(rpc).toHaveBeenCalledWith(
+      "save_entry",
+      expect.objectContaining({ p_kind: "income", p_parts: [] })
+    )
+  })
+  it("records money received as an income linked to the debt", async () => {
+    expect(await changeAccount(receipt)).toBeNull()
+    expect(query.insert).toHaveBeenCalledWith({
+      user_id: "owner",
+      kind: "income",
+      category: "Outros",
+      description: "Ana · Pizza",
+      receivable_id: debtId,
+      occurred_at: "2025-01-10T12:00:00.000",
+      included: false,
+      amount_cents: 3000,
+    })
+  })
+  it("never moves a receipt to another debt when editing it", async () => {
+    expect(await changeAccount({ ...receipt, id })).toBeNull()
+    expect(query.update).toHaveBeenCalledWith({
+      occurred_at: "2025-01-10T12:00:00.000",
+      included: false,
+      amount_cents: 3000,
+    })
+    expect(query.eq).toHaveBeenCalledWith("receivable_id", debtId)
+  })
+  it("saves a debt that has no registered expense", async () => {
+    const debt = {
+      kind: "debt",
+      person: " Ana ",
+      amount_cents: "25",
+      description: "Uber",
+      since: "2025-01-10",
+    }
+    expect(await changeAccount(debt)).toBeNull()
+    expect(from).toHaveBeenCalledWith("receivables")
+    expect(query.insert).toHaveBeenCalledWith({
+      user_id: "owner",
+      person: "Ana",
+      amount_cents: 2500,
+      description: "Uber",
+      since: "2025-01-10",
+    })
+    for (const wrong of [{ person: " " }, { amount_cents: "0" }, { since: "2025-02-30" }])
+      expect(await changeAccount({ ...debt, ...wrong })).toBeTruthy()
+    expect(query.insert).toHaveBeenCalledTimes(1)
+  })
+  it("explains why something with money received cannot be deleted", async () => {
+    query.maybeSingle.mockResolvedValue({ data: null, error: { code: "23503" } })
+    for (const kind of ["delete", "deleteDebt"])
+      expect(await changeAccount({ kind, id })).toContain("Exclua o recebimento antes")
+    expect(await changeAccount(receipt)).toContain("Atualize a página")
+  })
+})

@@ -6,7 +6,10 @@ import { fakeClient } from "./fake-client"
 import ExpensesPage from "./page"
 
 vi.mock("@/lib/server", () => ({ createClient: vi.fn() }))
-vi.mock("@/lib/account-data", () => ({ readEntries: async () => [] }))
+vi.mock("@/lib/account-data", () => ({
+  readEntries: async () => [],
+  readReceivables: async () => [],
+}))
 vi.mock("@/lib/dashboard", () => ({
   getCardData: async () => ({
     cards: [],

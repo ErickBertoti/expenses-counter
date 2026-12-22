@@ -1,0 +1,7 @@
+// Só o Supabase local (npx supabase start), nunca os dados reais.
+#include "Base.xcconfig"
+
+APP_BUNDLE_ID = com.erickbertoti.despesas.teste
+SUPABASE_SCHEME = http
+SUPABASE_HOST = 127.0.0.1:54321
+SUPABASE_PUBLISHABLE_KEY = $(LOCAL_SUPABASE_PUBLISHABLE_KEY)

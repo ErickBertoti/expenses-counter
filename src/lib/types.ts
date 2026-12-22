@@ -57,6 +57,8 @@ export type PurchaseFormValues = {
   totalAmount: string
   cardId: string
   notes: string
+  /** A `SplitDraft` as JSON, so the form compares and submits it like any other field. */
+  split: string
   redirectTo: string
 }
 
@@ -210,6 +212,7 @@ export type PurchaseFormField =
   | "totalAmount"
   | "cardId"
   | "notes"
+  | "split"
 
 export type MonthlyExpenseFormField =
   | "description"

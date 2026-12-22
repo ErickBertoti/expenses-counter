@@ -1,14 +1,16 @@
 import { resolveExpenseComposerMode } from "@/lib/dashboard-url"
 import { formatCentsForInput } from "@/lib/purchases"
+import { knownPeople, NO_SPLIT, toSplitDraft, type Receivable } from "@/lib/receivables"
 import type { MonthlyExpenseFormValues, MonthlyExpenseRecord, PurchaseFormValues, PurchaseRecord } from "@/lib/types"
 
 // Prepare edit snapshots once with the dashboard, including records outside the
 // active filters so direct links and Back/Forward use the same form values.
 export function buildExpenseComposerData({
-  purchases, monthlyExpenses, cardId, month, today, returnTo,
+  purchases, monthlyExpenses, receivables, cardId, month, today, returnTo,
 }: {
   purchases: PurchaseRecord[]
   monthlyExpenses: MonthlyExpenseRecord[]
+  receivables: Receivable[]
   cardId: string
   month: string
   today: string
@@ -16,13 +18,15 @@ export function buildExpenseComposerData({
 }) {
   const purchaseDefaults: PurchaseFormValues = {
     description: "", purchaseDate: today, firstInstallmentMonth: month,
-    installmentCount: 1, totalAmount: "", cardId, notes: "", redirectTo: returnTo,
+    installmentCount: 1, totalAmount: "", cardId, notes: "",
+    split: JSON.stringify(NO_SPLIT), redirectTo: returnTo,
   }
   const monthlyDefaults: MonthlyExpenseFormValues = {
     description: "", amount: "", cardId, startMonth: month,
     endMonth: "", notes: "", redirectTo: returnTo,
   }
   return {
+    people: knownPeople(receivables),
     purchaseDefaults,
     monthlyDefaults,
     purchases: Object.fromEntries(purchases.map((purchase) => [purchase.id, {
@@ -34,6 +38,12 @@ export function buildExpenseComposerData({
       totalAmount: formatCentsForInput(purchase.total_amount_cents),
       cardId: purchase.card_id,
       notes: purchase.notes ?? "",
+      split: JSON.stringify(
+        toSplitDraft(
+          receivables.filter((part) => part.purchase_id === purchase.id),
+          purchase.total_amount_cents
+        )
+      ),
       redirectTo: returnTo,
     } satisfies PurchaseFormValues])),
     monthlyExpenses: Object.fromEntries(monthlyExpenses.map((expense) => [expense.id, {

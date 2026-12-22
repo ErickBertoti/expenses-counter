@@ -27,6 +27,8 @@ export type Entry = {
   card_id: string | null
   invoice_month: string | null
   settles: boolean
+  /** Set on an income that is someone paying back what they owe. */
+  receivable_id: string | null
 }
 
 export function parseBalance(raw: string) {
@@ -114,25 +116,28 @@ function totalOpen(bills: { open: number }[]) {
 /**
  * `earlier` holds the invoices of the months before `month`. Bills from before the
  * first reported balance are ignored: nothing was tracked then, so having no payment
- * on record does not mean they are still open.
+ * on record does not mean they are still open. `shared` is how much of each expense
+ * other people owe: it leaves the account, but it is not my spending.
  */
 export function summarize(
   entries: Entry[],
   month: string,
   limit: number | null,
   invoices: CardInvoiceSummary[],
-  earlier: { month: string; invoices: CardInvoiceSummary[] }[] = []
+  earlier: { month: string; invoices: CardInvoiceSummary[] }[] = [],
+  shared: Map<string, number> = new Map()
 ) {
   const { estimated, last, intervals, ordered } = reconcile(entries)
   const movements = ordered
     .filter((e) => e.kind !== "balance" && e.occurred_at.startsWith(month))
+    .map((e) => ({ ...e, own: e.amount_cents - (shared.get(e.id) ?? 0) }))
     .reverse()
   const byCategory = categories
     .map((category) => ({
       category,
       total: movements.reduce(
         (sum, e) =>
-          e.kind === "expense" && e.category === category ? sum + e.amount_cents : sum,
+          e.kind === "expense" && e.category === category ? sum + e.own : sum,
         0
       ),
     }))

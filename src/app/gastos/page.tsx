@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { AccountTabs } from "@/components/account-tabs"
-import { readEntries } from "@/lib/account-data"
+import { readEntries, readReceivables } from "@/lib/account-data"
 import { buildCardInvoiceSummaries } from "@/lib/cards"
 import { getCardData } from "@/lib/dashboard"
 import { localTime, summarize } from "@/lib/ledger"
@@ -11,6 +11,7 @@ import {
   getCurrentMonthKey,
   isValidMonthKey,
 } from "@/lib/purchases"
+import { sharedByEntry } from "@/lib/receivables"
 import { createClient } from "@/lib/server"
 import { Expenses } from "./expenses"
 
@@ -33,6 +34,7 @@ export default async function ExpensesPage({
     entries,
     limit,
     { cards, purchasesWithProgress: purchases, monthlyExpensesWithCard: monthlyExpenses },
+    receivables,
   ] = await Promise.all([
     readEntries(client, user.id),
     client
@@ -45,6 +47,7 @@ export default async function ExpensesPage({
       .limit(1)
       .maybeSingle(),
     getCardData(user.id, current),
+    readReceivables(client, user.id),
   ])
   if (limit.error) throw new Error("Não foi possível carregar o limite.")
   const breakdowns = buildMonthlyBreakdowns({
@@ -65,14 +68,16 @@ export default async function ExpensesPage({
       .map((row) => ({
         month: row.month,
         invoices: buildCardInvoiceSummaries({ breakdown: row, cards, purchases }),
-      }))
+      })),
+    sharedByEntry(receivables)
   )
   return (
     <main className="mx-auto w-full max-w-6xl p-4 pb-24 sm:p-6 lg:p-8">
-      <AccountTabs expenses />
+      <AccountTabs active="/gastos" />
       <Expenses
         summary={summary}
         limitMonth={limit.data?.month.slice(0, 7) ?? null}
+        receivables={receivables}
         now={localTime(now)}
         names={Object.fromEntries(cards.map((c) => [c.id, c.name]))}
       />

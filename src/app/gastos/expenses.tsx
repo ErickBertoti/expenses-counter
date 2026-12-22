@@ -21,6 +21,7 @@ import {
   formatDateLabel,
   formatMonthLabel,
 } from "@/lib/purchases"
+import type { Receivable } from "@/lib/receivables"
 import { Editor, type Draft } from "./editor"
 
 function stamp(entry: Entry) {
@@ -77,11 +78,13 @@ function MobileActions({ add }: { add: () => void }) {
 export function Expenses({
   summary: s,
   limitMonth,
+  receivables,
   now,
   names,
 }: {
   summary: Summary
   limitMonth: string | null
+  receivables: Receivable[]
   now: string
   names: Record<string, string>
 }) {
@@ -140,8 +143,13 @@ export function Expenses({
                   </strong>
                   <span className="text-xs text-muted-foreground">
                     {stamp(e)} ·{" "}
-                    {e.category ?? formatMonthLabel(e.invoice_month!.slice(0, 7))}
+                    {e.receivable_id
+                      ? "Recebimento"
+                      : (e.category ?? formatMonthLabel(e.invoice_month!.slice(0, 7)))}
                   </span>
+                  {e.own < e.amount_cents && (
+                    <span className="block text-xs">Sua parte: {money(e.own)}</span>
+                  )}
                 </span>
                 <span
                   className={
@@ -360,6 +368,7 @@ export function Expenses({
         <Editor
           draft={draft}
           balances={s.balances}
+          receivables={receivables}
           names={names}
           close={() => setDraft(null)}
         />

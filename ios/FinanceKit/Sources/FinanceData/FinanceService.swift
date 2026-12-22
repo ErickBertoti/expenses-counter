@@ -1,0 +1,360 @@
+import FinanceCore
+import Foundation
+import Supabase
+
+/// Um erro com a mensagem que aparece para a pessoa.
+public struct ServiceError: Error, Hashable, Sendable {
+    public let message: String
+
+    public static let sessionExpired = ServiceError(message: "Sua sessão expirou. Entre novamente.")
+    static let stale = ServiceError(
+        message: "Este registro mudou desde que você abriu a tela. Atualize e tente de novo.")
+    static let failed = ServiceError(message: "Não foi possível salvar. Atualize e tente novamente.")
+}
+
+/// Fala direto com o Supabase, como o site. O RLS garante que cada pessoa só veja o que é seu.
+public final class FinanceService: Sendable {
+    let client: SupabaseClient
+
+    /// A sessão fica no Keychain do aparelho.
+    public convenience init(url: URL, key: String) {
+        self.init(url: url, key: key, storage: KeychainLocalStorage())
+    }
+
+    init(url: URL, key: String, storage: any AuthLocalStorage) {
+        client = SupabaseClient(
+            supabaseURL: url, supabaseKey: key,
+            options: .init(auth: .init(storage: storage, emitLocalSessionAsInitialSession: true)))
+    }
+
+    // MARK: Sessão
+
+    public var isSignedIn: Bool { client.auth.currentSession != nil }
+    public var email: String? { client.auth.currentUser?.email }
+
+    public func signIn(email: String, password: String) async throws {
+        do {
+            _ = try await client.auth.signIn(email: email, password: password)
+        } catch is AuthError {
+            throw ServiceError(message: "Email ou senha inválidos.")
+        }
+    }
+
+    /// Sai só deste aparelho. O login do site continua.
+    public func signOut() async {
+        try? await client.auth.signOut(scope: .local)
+    }
+
+    /// O link do email abre no site, onde a senha é trocada.
+    public func requestPasswordReset(email: String, site: URL) async throws {
+        try await client.auth.resetPasswordForEmail(
+            email, redirectTo: site.appending(path: "auth/confirm")
+                .appending(queryItems: [.init(name: "next", value: "/auth/update-password")]))
+    }
+
+    private func userID() async throws -> String {
+        do {
+            return try await client.auth.session.user.id.uuidString.lowercased()
+        } catch is AuthError {
+            throw ServiceError.sessionExpired
+        }
+    }
+
+    // MARK: Leitura
+
+    public func load() async throws -> Finances {
+        let user = try await userID()
+        async let cards: [Card] = pages("cards", user, by: [("is_default", false), ("name", true)])
+        async let purchases: [Purchase] = pages(
+            "purchases", user, by: [("purchase_date", false), ("created_at", false)])
+        async let monthly: [MonthlyExpense] = pages(
+            "monthly_expenses", user, by: [("start_month", true), ("created_at", false)])
+        async let entries: [Entry] = pages("account_entries", user, by: [("occurred_at", true)])
+        async let receivables: [Receivable] = pages("receivables", user, by: [])
+        async let limits: [SpendingLimit] = client.from("spending_limits")
+            .select("month,amount_cents").eq("user_id", value: user).order("month").execute().value
+        return try await Finances(
+            cards: cards, purchases: purchases, monthlyExpenses: monthly, entries: entries,
+            receivables: receivables, limits: limits)
+    }
+
+    /// Lê além do limite de linhas por consulta. A ordem termina no id para nenhuma se perder.
+    private func pages<Row: Decodable & Sendable>(
+        _ table: String, _ user: String, by order: [(column: String, ascending: Bool)]
+    ) async throws -> [Row] {
+        let size = 500
+        var rows: [Row] = []
+        while true {
+            var query: PostgrestTransformBuilder = client.from(table).select().eq("user_id", value: user)
+            for (column, ascending) in order { query = query.order(column, ascending: ascending) }
+            let page: [Row] = try await query.order("id")
+                .range(from: rows.count, to: rows.count + size - 1).execute().value
+            rows += page
+            if page.count < size { return rows }
+        }
+    }
+
+    // MARK: Meus gastos e A receber
+
+    public func apply(_ change: AccountChange) async throws {
+        do {
+            guard try await write(change) else { throw ServiceError.failed }
+        } catch let error as PostgrestError {
+            switch (error.code, change) {
+            case ("23505", _):
+                throw ServiceError(message: "Já existe um saldo nesse horário.")
+            case ("P0002", _), ("23503", .receipt):
+                throw ServiceError.stale
+            case ("23503", let change) where !change.isPayment:
+                throw ServiceError(
+                    message: "Já existe um recebimento registrado aqui. Exclua o recebimento antes.")
+            default:
+                throw ServiceError.failed
+            }
+        }
+    }
+
+    /// Falso quando nenhuma linha mudou.
+    private func write(_ change: AccountChange) async throws -> Bool {
+        let user = try await userID()
+        switch change {
+        case .balance(let id?, let time, let cents):
+            return try await updateBalance(id, user: user, time: time, cents: cents)
+
+        case .balance(nil, let time, let cents):
+            return try await insert(
+                "account_entries", user,
+                ["kind": "balance", "occurred_at": .string(time), "amount_cents": .integer(cents)])
+
+        case .entry(let id, let kind, let moment, let cents, let description, let category, let parts):
+            // Uma transação só, para um gasto nunca ficar salvo sem a divisão.
+            try await client.rpc(
+                "save_entry",
+                params: [
+                    "p_id": .optional(id), "p_kind": .string(kind.rawValue),
+                    "p_occurred_at": .string(moment.time), "p_included": .bool(moment.included),
+                    "p_amount_cents": .integer(cents), "p_description": .string(description),
+                    "p_category": .string(category.rawValue), "p_parts": .parts(parts),
+                ] as JSONObject
+            ).execute()
+            return true
+
+        case .receipt(let id, let receivableID, let moment, let cents, let description):
+            var values = moment.values
+            values["amount_cents"] = .integer(cents)
+            if let id {
+                return try await changed(
+                    client.from("account_entries").update(values)
+                        .eq("id", value: id).eq("user_id", value: user)
+                        .eq("receivable_id", value: receivableID))
+            }
+            values["receivable_id"] = .string(receivableID)
+            values["description"] = .string(description)
+            values["kind"] = "income"
+            values["category"] = "Outros"
+            return try await insert("account_entries", user, values)
+
+        case .payment(let id, let moment, let cents, let cardID, let month, let settles):
+            var values = moment.values
+            values["kind"] = "payment"
+            values["amount_cents"] = .integer(cents)
+            values["card_id"] = .string(cardID)
+            values["invoice_month"] = .string(month.firstDay)
+            values["settles"] = .bool(settles)
+            guard let id else { return try await insert("account_entries", user, values) }
+            return try await changed(
+                client.from("account_entries").update(values)
+                    .eq("id", value: id).eq("user_id", value: user).eq("kind", value: "payment"))
+
+        case .deleteEntry(let id):
+            return try await changed(
+                client.from("account_entries").delete().eq("user_id", value: user).eq("id", value: id))
+
+        case .limit(let month, let cents):
+            return try await changed(
+                client.from("spending_limits").upsert(
+                    [
+                        "user_id": .string(user), "month": .string(month.firstDay),
+                        "amount_cents": .integer(cents),
+                    ] as JSONObject))
+
+        case .removeLimit(let month):
+            return try await changed(
+                client.from("spending_limits").delete()
+                    .eq("user_id", value: user).eq("month", value: month.firstDay))
+
+        case .debt(let id, let person, let cents, let description, let since):
+            let values: JSONObject = [
+                "person": .string(person), "amount_cents": .integer(cents),
+                "description": .string(description), "since": .string(since),
+            ]
+            guard let id else { return try await insert("receivables", user, values) }
+            return try await changed(
+                client.from("receivables").update(values)
+                    .eq("id", value: id).eq("user_id", value: user))
+
+        case .deleteDebt(let id):
+            return try await changed(
+                client.from("receivables").delete().eq("user_id", value: user).eq("id", value: id))
+        }
+    }
+
+    /// Lançamentos "já estava no saldo" ficam no horário exato do saldo, então andam com ele.
+    /// As duas gravações não são atômicas. A ordem mantém esses lançamentos no saldo ou antes
+    /// dele se a segunda falhar, para nada ser descontado duas vezes.
+    private func updateBalance(_ id: String, user: String, time: String, cents: Int) async throws
+        -> Bool
+    {
+        struct Row: Decodable {
+            let occurredAt: String
+            enum CodingKeys: String, CodingKey { case occurredAt = "occurred_at" }
+        }
+        func entries() -> PostgrestQueryBuilder { client.from("account_entries") }
+        func save() async throws -> Bool {
+            try await changed(
+                entries().update(
+                    ["occurred_at": .string(time), "amount_cents": .integer(cents)] as JSONObject
+                ).eq("id", value: id).eq("user_id", value: user).eq("kind", value: "balance"))
+        }
+        let current: [Row] = try await entries().select("occurred_at")
+            .eq("id", value: id).eq("user_id", value: user).eq("kind", value: "balance")
+            .execute().value
+        guard let from = current.first.map({ Clock.normalize($0.occurredAt) }) else { return false }
+        if from == time { return try await save() }
+
+        func moveIncluded() async throws -> [ID] {
+            let query = try entries().update(["occurred_at": .string(time)] as JSONObject)
+                .eq("user_id", value: user).eq("included", value: true).eq("occurred_at", value: from)
+            let moved: PostgrestResponse<[ID]> = try await query.select("id").execute()
+            return moved.value
+        }
+        if time > from {
+            guard try await save() else { return false }
+            _ = try? await moveIncluded()
+            return true
+        }
+
+        let moved = try await moveIncluded()
+        func undo() async {
+            guard !moved.isEmpty else { return }
+            // Pelo id: outro saldo pode já ter lançamentos próprios neste horário.
+            _ = try? await entries().update(["occurred_at": .string(from)] as JSONObject)
+                .eq("user_id", value: user).in("id", values: moved.map(\.id)).execute()
+        }
+        do {
+            let saved = try await save()
+            if !saved { await undo() }
+            return saved
+        } catch {
+            await undo()
+            throw error
+        }
+    }
+
+    // MARK: Cartões
+
+    public func save(_ purchase: PurchaseChange) async throws {
+        _ = try await userID()
+        do {
+            try await client.rpc(
+                "save_purchase",
+                params: [
+                    "p_id": .optional(purchase.id), "p_card_id": .string(purchase.cardID),
+                    "p_description": .string(purchase.description),
+                    "p_purchase_date": .string(purchase.purchaseDate),
+                    "p_first_installment_month": .string(purchase.firstMonth.firstDay),
+                    "p_installment_count": .integer(purchase.installmentCount),
+                    "p_total_amount_cents": .integer(purchase.totalCents),
+                    "p_notes": .optional(purchase.notes), "p_parts": .parts(purchase.parts),
+                ] as JSONObject
+            ).execute()
+        } catch let error as PostgrestError where error.code == "23503" {
+            throw ServiceError(
+                message: "Já existe um recebimento registrado para uma pessoa que você tirou. "
+                    + "Exclua o recebimento antes, na aba A receber.")
+        } catch let error as PostgrestError where error.code == "P0002" {
+            throw ServiceError.stale
+        } catch is PostgrestError {
+            throw ServiceError.failed
+        }
+    }
+
+    public func save(_ expense: MonthlyExpenseChange) async throws {
+        let values: JSONObject = [
+            "card_id": .string(expense.cardID), "description": .string(expense.description),
+            "amount_cents": .integer(expense.amountCents),
+            "start_month": .string(expense.startMonth.firstDay),
+            "end_month": .optional(expense.endMonth?.firstDay), "notes": .optional(expense.notes),
+        ]
+        try await saveCardRecord("monthly_expenses", id: expense.id, values)
+    }
+
+    public func setPurchase(_ id: String, disabled: Bool) async throws {
+        try await saveCardRecord("purchases", id: id, ["is_disabled": .bool(disabled)])
+    }
+
+    public func setMonthlyExpense(_ id: String, disabled: Bool) async throws {
+        try await saveCardRecord("monthly_expenses", id: id, ["is_disabled": .bool(disabled)])
+    }
+
+    private func saveCardRecord(_ table: String, id: String?, _ values: JSONObject) async throws {
+        let user = try await userID()
+        do {
+            let saved =
+                if let id {
+                    try await changed(
+                        client.from(table).update(values).eq("id", value: id).eq("user_id", value: user))
+                } else {
+                    try await insert(table, user, values)
+                }
+            guard saved else { throw ServiceError.failed }
+        } catch is PostgrestError {
+            throw ServiceError.failed
+        }
+    }
+
+    // MARK: Apoio
+
+    private struct ID: Decodable { let id: String }
+    private struct Owner: Decodable {
+        let userID: String
+        enum CodingKeys: String, CodingKey { case userID = "user_id" }
+    }
+
+    private func insert(_ table: String, _ user: String, _ values: JSONObject) async throws -> Bool {
+        var values = values
+        values["user_id"] = .string(user)
+        return try await changed(client.from(table).insert(values))
+    }
+
+    private func changed(_ query: PostgrestFilterBuilder) async throws -> Bool {
+        let rows: [Owner] = try await query.select("user_id").execute().value
+        return !rows.isEmpty
+    }
+}
+
+extension AccountChange {
+    fileprivate var isPayment: Bool { if case .payment = self { true } else { false } }
+}
+
+extension AccountChange.Moment {
+    fileprivate var values: JSONObject {
+        ["occurred_at": .string(time), "included": .bool(included)]
+    }
+}
+
+extension AnyJSON {
+    /// As funções do banco exigem todos os parâmetros, então o vazio vai como `null`.
+    fileprivate static func optional(_ text: String?) -> AnyJSON { text.map(AnyJSON.string) ?? .null }
+
+    fileprivate static func parts(_ parts: [SplitPart]) -> AnyJSON {
+        .array(
+            parts.map { part in
+                var row: JSONObject = [
+                    "person": .string(part.person), "amount_cents": .integer(part.amountCents),
+                ]
+                if let id = part.id { row["id"] = .string(id) }
+                return .object(row)
+            })
+    }
+}
