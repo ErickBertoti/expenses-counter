@@ -75,11 +75,12 @@ function setupClient(
       getUser: vi.fn(async () => ({ data: { user: { id: "user-1" } } })),
     },
     from,
+    rpc: vi.fn(async () => mutationResult),
   }
 
   mocks.createClient.mockResolvedValue(client)
 
-  return { client, from, mutationQuery }
+  return { client, from, mutationQuery, rpc: client.rpc }
 }
 
 function createPurchaseForm(overrides: Record<string, string> = {}) {
@@ -128,9 +129,9 @@ describe("mutation safeguards", () => {
   })
 
   it("returns a generic error when a purchase update affects no row", async () => {
-    const { from, mutationQuery } = setupClient("purchases", {
+    const { from } = setupClient("purchases", {
       data: null,
-      error: null,
+      error: { code: "P0002" },
     })
 
     const result = await savePurchase(undefined, createPurchaseForm())
@@ -140,8 +141,6 @@ describe("mutation safeguards", () => {
       message: "Nao foi possivel atualizar a compra agora.",
     })
     expect(from).toHaveBeenCalledWith("cards")
-    expect(from).toHaveBeenCalledWith("purchases")
-    expect(mutationQuery.select).toHaveBeenCalledWith("id")
     expect(mocks.redirect).not.toHaveBeenCalled()
   })
 
@@ -190,16 +189,74 @@ describe("mutation safeguards", () => {
   })
 
   it("keeps the redirect after a purchase update succeeds", async () => {
-    const { mutationQuery } = setupClient("purchases", {
-      data: { id: "purchase-1" },
-      error: null,
-    })
+    const { rpc } = setupClient("purchases", { data: "purchase-1", error: null })
 
     await expect(
       savePurchase(undefined, createPurchaseForm())
     ).rejects.toThrow("redirect:/?view=summary")
-    expect(mutationQuery.select).toHaveBeenCalledWith("id")
+    expect(rpc).toHaveBeenCalledWith("save_purchase", {
+      p_id: "purchase-1",
+      p_card_id: "card-1",
+      p_description: "Compra teste",
+      p_purchase_date: "2025-01-10",
+      p_first_installment_month: "2025-01-01",
+      p_installment_count: 3,
+      p_total_amount_cents: 10000,
+      p_notes: null,
+      p_parts: [],
+    })
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/", "page")
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/receber", "page")
+  })
+
+  it("saves a new purchase together with what each person owes", async () => {
+    const { rpc } = setupClient("purchases", { data: "purchase-2", error: null })
+    const split = JSON.stringify({
+      mode: "equal",
+      rows: [
+        { person: " Ana ", value: "" },
+        { person: "Beto", value: "" },
+      ],
+    })
+
+    await expect(
+      savePurchase(undefined, createPurchaseForm({ purchaseId: "", split }))
+    ).rejects.toThrow("redirect:")
+    expect(rpc).toHaveBeenCalledWith(
+      "save_purchase",
+      expect.objectContaining({
+        p_id: null,
+        p_parts: [
+          { person: "Ana", amount_cents: 3333 },
+          { person: "Beto", amount_cents: 3333 },
+        ],
+      })
+    )
+  })
+
+  it.each([
+    "not json",
+    '{"mode":"other","rows":[]}',
+    '{"mode":"equal","rows":[{"person":"","value":""}]}',
+    '{"mode":"amount","rows":[{"person":"Ana","value":"100,01"}]}',
+  ])("rejects the split %s before reaching Supabase", async (split) => {
+    const { rpc, from } = setupClient("purchases", { data: "x", error: null })
+    const result = await savePurchase(undefined, createPurchaseForm({ split }))
+
+    expect(result).toMatchObject({
+      status: "error",
+      fieldErrors: { split: expect.any(String) },
+    })
+    expect(from).not.toHaveBeenCalled()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it("explains when a person removed from the split has already paid", async () => {
+    setupClient("purchases", { data: null, error: { code: "23503" } })
+    const result = await savePurchase(undefined, createPurchaseForm())
+
+    expect(result.fieldErrors?.split).toContain("Exclua o recebimento antes")
+    expect(mocks.redirect).not.toHaveBeenCalled()
   })
 
   it("does not reach Supabase when a purchase date is impossible", async () => {

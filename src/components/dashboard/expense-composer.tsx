@@ -37,8 +37,9 @@ type HistoryProtection = {
 }
 
 function ComposerSession({
-  mode, cards, formValues, monthlyExpenseFormValues, returnTo, historyProtection,
+  mode, cards, people, formValues, monthlyExpenseFormValues, returnTo, historyProtection,
 }: Pick<ExpenseComposerProps, "cards" | "returnTo"> & {
+  people: string[]
   formValues: PurchaseFormValues
   monthlyExpenseFormValues: MonthlyExpenseFormValues
   mode: ExpenseComposerMode
@@ -124,6 +125,7 @@ function ComposerSession({
             cards={cards}
             initialValues={formValues}
             isEditing={mode.isEditing}
+            people={people}
             returnTo={returnTo}
             onCancel={requestClose}
             onStatusChange={updateStatus}
@@ -216,6 +218,7 @@ export function ExpenseComposer(props: ExpenseComposerProps) {
     <ComposerSession
       key={`${composer.mode.key}:${searchParams.toString()}`}
       cards={props.cards}
+      people={props.data.people}
       returnTo={props.returnTo}
       {...composer}
       historyProtection={{

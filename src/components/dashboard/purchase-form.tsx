@@ -4,6 +4,7 @@ import { useActionState, useRef, useState } from "react"
 import { PencilLineIcon, PlusIcon } from "lucide-react"
 
 import { savePurchase } from "@/app/actions"
+import { SplitFields } from "@/components/split-fields"
 import { CardSelectField } from "@/components/dashboard/card-select-field"
 import {
   ExpenseFormLayout,
@@ -21,7 +22,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { suggestFirstInstallmentMonth } from "@/lib/cards"
-import { formatMonthLabel } from "@/lib/purchases"
+import { formatMonthLabel, parseCurrencyInputToCents } from "@/lib/purchases"
+import type { SplitDraft } from "@/lib/receivables"
 import type {
   CardRecord,
   PurchaseFormState,
@@ -38,6 +40,7 @@ type PurchaseFormProps = {
   idPrefix?: string
   initialValues: PurchaseFormValues
   isEditing: boolean
+  people: string[]
   returnTo: string
   onCancel: () => void
   onStatusChange: (status: ExpenseFormStatus) => void
@@ -75,6 +78,7 @@ export function PurchaseForm({
   idPrefix = "purchase-form",
   initialValues,
   isEditing,
+  people,
   returnTo,
   onCancel,
   onStatusChange,
@@ -278,6 +282,14 @@ export function PurchaseForm({
         </FieldContent>
       </Field>
 
+      <SplitFields
+        draft={JSON.parse(values.split) as SplitDraft}
+        total={parseCurrencyInputToCents(values.totalAmount)}
+        people={people}
+        error={state.fieldErrors?.split}
+        onChange={(draft) => setFieldValue("split", JSON.stringify(draft))}
+      />
+
       <Field data-invalid={Boolean(state.fieldErrors?.notes) || undefined}>
         <FieldLabel htmlFor={fieldId("notes")}>Observações</FieldLabel>
         <FieldContent>
@@ -313,6 +325,7 @@ export function PurchaseForm({
         <>
           <input type="hidden" name="purchaseId" value={initialValues.purchaseId ?? ""} />
           <input type="hidden" name="redirectTo" value={returnTo} />
+          <input type="hidden" name="split" value={values.split} />
         </>
       }
     >

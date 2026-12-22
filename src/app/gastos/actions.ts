@@ -8,7 +8,9 @@ import {
   isValidMonthKey,
   parseCurrencyInputToCents,
 } from "@/lib/purchases"
+import { NO_SPLIT, resolveSplit } from "@/lib/receivables"
 import { createClient } from "@/lib/server"
+import { splitDraftSchema } from "@/lib/split-schema"
 
 const month = z
   .string()
@@ -44,7 +46,25 @@ const schema = z.discriminatedUnion("kind", [
     description: z.string().trim().min(1).max(160),
     category: z.enum(categories),
     included: z.boolean(),
+    split: splitDraftSchema.default(NO_SPLIT),
   }),
+  z.object({
+    ...common,
+    kind: z.literal("receipt"),
+    amount_cents: amount,
+    receivable_id: z.uuid(),
+    description: z.string().trim().min(1).transform((value) => value.slice(0, 160)),
+    included: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("debt"),
+    id: z.uuid().optional(),
+    person: z.string().trim().min(1).max(80),
+    amount_cents: amount,
+    description: z.string().trim().min(1).max(160),
+    since: z.string().refine(isValidDateValue),
+  }),
+  z.object({ kind: z.literal("deleteDebt"), id: z.uuid() }),
   z.object({
     ...common,
     kind: z.literal("payment"),
@@ -125,6 +145,9 @@ export async function changeAccount(input: unknown) {
   if (!result.success)
     return "Confira o valor, a descrição e a data. Use uma data até agora."
   const record = result.data
+  const split =
+    record.kind === "expense" ? resolveSplit(record.split, record.amount_cents) : null
+  if (split?.error) return split.error
   const failed = "Não foi possível salvar. Atualize a página e tente novamente."
   try {
     const client = await createClient()
@@ -134,6 +157,7 @@ export async function changeAccount(input: unknown) {
     if (!user) return "Sua sessão expirou. Entre novamente."
     const entries = client.from("account_entries")
     const limits = client.from("spending_limits")
+    const debts = client.from("receivables")
     const user_id = user.id
     function mutation() {
       if (record.kind === "removeLimit")
@@ -146,23 +170,69 @@ export async function changeAccount(input: unknown) {
         })
       if (record.kind === "delete")
         return entries.delete().eq("user_id", user_id).eq("id", record.id)
+      if (record.kind === "deleteDebt")
+        return debts.delete().eq("user_id", user_id).eq("id", record.id)
+      if (record.kind === "debt") {
+        const { person, amount_cents, description, since } = record
+        const values = { person, amount_cents, description, since }
+        return record.id
+          ? debts.update(values).eq("id", record.id).eq("user_id", user_id)
+          : debts.insert({ ...values, user_id })
+      }
+      if (record.kind === "receipt") {
+        const { id, receivable_id, description, occurred_at, included, amount_cents } =
+          record
+        const values = { occurred_at, included, amount_cents }
+        return id
+          ? entries
+              .update(values)
+              .eq("id", id)
+              .eq("user_id", user_id)
+              .eq("receivable_id", receivable_id)
+          : entries.insert({
+              ...values,
+              user_id,
+              receivable_id,
+              description,
+              kind: "income",
+              category: "Outros",
+            })
+      }
       const { id, ...values } = record
       if (!id) return entries.insert({ ...values, user_id })
-      const kinds =
-        values.kind === "expense" || values.kind === "income"
-          ? ["expense", "income"]
-          : [values.kind]
-      return entries.update(values).eq("id", id).eq("user_id", user_id).in("kind", kinds)
+      return entries
+        .update(values)
+        .eq("id", id)
+        .eq("user_id", user_id)
+        .eq("kind", values.kind)
     }
-    const { data, error } =
-      record.kind === "balance" && record.id
-        ? await updateBalance(client, user_id, record.id, {
-            kind: record.kind,
-            occurred_at: record.occurred_at,
-            amount_cents: record.amount_cents,
-          })
-        : await mutation().select("user_id").maybeSingle()
+    async function save() {
+      if (record.kind === "expense" || record.kind === "income")
+        // One transaction, so an expense is never saved without its split.
+        return client.rpc("save_entry", {
+          p_id: record.id ?? null,
+          p_kind: record.kind,
+          p_occurred_at: record.occurred_at,
+          p_included: record.included,
+          p_amount_cents: record.amount_cents,
+          p_description: record.description,
+          p_category: record.category,
+          p_parts: split?.parts ?? [],
+        })
+      if (record.kind === "balance" && record.id)
+        return updateBalance(client, user_id, record.id, {
+          kind: record.kind,
+          occurred_at: record.occurred_at,
+          amount_cents: record.amount_cents,
+        })
+      return mutation().select("user_id").maybeSingle()
+    }
+    const { data, error } = await save()
     if (error?.code === "23505") return "Já existe um saldo nesse horário."
+    if (error?.code === "P0002" || (error?.code === "23503" && record.kind === "receipt"))
+      return "Este registro mudou desde que você abriu a tela. Atualize a página e tente de novo."
+    if (error?.code === "23503" && record.kind !== "payment")
+      return "Já existe um recebimento registrado aqui. Exclua o recebimento antes."
     if (error || !data) return failed
     revalidateFinances()
     return null

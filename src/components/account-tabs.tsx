@@ -1,23 +1,26 @@
 import Link from "next/link"
-import { CreditCard, Wallet } from "lucide-react"
+import { CreditCard, HandCoins, Wallet } from "lucide-react"
 
-export function AccountTabs({ expenses = false }: { expenses?: boolean }) {
+const tabs = [
+  { href: "/", label: "Cartões", Icon: CreditCard },
+  { href: "/gastos", label: "Meus gastos", Icon: Wallet },
+  { href: "/receber", label: "A receber", Icon: HandCoins },
+] as const
+
+export function AccountTabs({ active }: { active: (typeof tabs)[number]["href"] }) {
   return (
     <nav
       aria-label="Finanças"
       className="mb-5 flex rounded-xl border bg-muted p-1 text-sm font-medium sm:w-fit"
     >
-      {[
-        { href: "/", label: "Cartões", Icon: CreditCard, active: !expenses },
-        { href: "/gastos", label: "Meus gastos", Icon: Wallet, active: expenses },
-      ].map(({ href, label, Icon, active }) => (
+      {tabs.map(({ href, label, Icon }) => (
         <Link
           key={href}
           href={href}
-          aria-current={active ? "page" : undefined}
-          className="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm sm:flex-auto"
+          aria-current={active === href ? "page" : undefined}
+          className="flex flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2 sm:px-4 whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm sm:flex-auto"
         >
-          <Icon size={16} />
+          <Icon size={16} className="hidden sm:block" />
           {label}
         </Link>
       ))}

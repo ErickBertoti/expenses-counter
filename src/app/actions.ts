@@ -6,7 +6,9 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { z } from "zod"
 
+import { resolveSplit } from "@/lib/receivables"
 import { createClient } from "@/lib/server"
+import { splitFieldSchema } from "@/lib/split-schema"
 import { resolveAppOrigin } from "@/lib/app-origin"
 import {
   isValidDateValue,
@@ -93,9 +95,19 @@ const purchaseFormSchema = z
       .max(500, "Use ate 500 caracteres nas observacoes.")
       .optional()
       .default(""),
+    split: splitFieldSchema,
     redirectTo: z.string().trim().optional(),
   })
   .superRefine((value, context) => {
+    const { error: splitError } = resolveSplit(value.split, value.totalAmount)
+    if (splitError) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["split"],
+        message: splitError,
+      })
+    }
+
     if (
       isValidDateValue(value.purchaseDate) &&
       isValidMonthKey(value.firstInstallmentMonth) &&
@@ -349,6 +361,7 @@ export async function savePurchase(
     totalAmount: formData.get("totalAmount")?.toString(),
     cardId: formData.get("cardId")?.toString(),
     notes: formData.get("notes")?.toString(),
+    split: formData.get("split")?.toString(),
     redirectTo: formData.get("redirectTo")?.toString(),
   })
 
@@ -379,42 +392,31 @@ export async function savePurchase(
     }
   }
 
-  const payload = {
-    card_id: purchase.cardId,
-    description: purchase.description,
-    purchase_date: purchase.purchaseDate,
-    first_installment_month: `${purchase.firstInstallmentMonth}-01`,
-    installment_count: purchase.installmentCount,
-    total_amount_cents: purchase.totalAmount,
-    notes: purchase.notes || null,
+  // One transaction, so a purchase is never saved without its split.
+  const { data: savedId, error } = await supabase.rpc("save_purchase", {
+    p_id: purchaseId || null,
+    p_card_id: purchase.cardId,
+    p_description: purchase.description,
+    p_purchase_date: purchase.purchaseDate,
+    p_first_installment_month: `${purchase.firstInstallmentMonth}-01`,
+    p_installment_count: purchase.installmentCount,
+    p_total_amount_cents: purchase.totalAmount,
+    p_notes: purchase.notes || null,
+    p_parts: resolveSplit(purchase.split, purchase.totalAmount).parts,
+  })
+
+  if (error?.code === "23503") {
+    const message =
+      "Já existe um recebimento registrado para uma pessoa que você tirou. Exclua o recebimento antes, na aba A receber."
+    return { status: "error", message, fieldErrors: { split: message } }
   }
 
-  if (purchaseId) {
-    const { data: updatedPurchase, error } = await supabase
-      .from("purchases")
-      .update(payload)
-      .eq("id", purchaseId)
-      .eq("user_id", user.id)
-      .select("id")
-      .maybeSingle()
-
-    if (error || !updatedPurchase) {
-      return {
-        status: "error",
-        message: "Nao foi possivel atualizar a compra agora.",
-      }
-    }
-  } else {
-    const { error } = await supabase.from("purchases").insert({
-      ...payload,
-      user_id: user.id,
-    })
-
-    if (error) {
-      return {
-        status: "error",
-        message: "Nao foi possivel registrar a compra agora.",
-      }
+  if (error || !savedId) {
+    return {
+      status: "error",
+      message: purchaseId
+        ? "Nao foi possivel atualizar a compra agora."
+        : "Nao foi possivel registrar a compra agora.",
     }
   }
 

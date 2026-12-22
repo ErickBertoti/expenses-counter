@@ -17,6 +17,7 @@ function entry(kind: Entry["kind"], amount_cents: number, time: string): Entry {
     settles: false,
     card_id: null,
     invoice_month: null,
+    receivable_id: null,
     description: null,
     category: kind === "expense" ? "Mercado" : null,
   }
@@ -99,6 +100,22 @@ describe("reconciliation", () => {
       estimated: 78000,
     })
   })
+})
+
+it("counts only my part of a shared expense as spending, but takes all of it from the account", () => {
+  const paidBack = {
+    ...entry("income", 5000, "12-08T10:00"),
+    category: "Outros" as const,
+    receivable_id: "debt",
+  }
+  const shared = new Map([[market.id, 5000]])
+  const before = summarize([start, market, lunch], month, 20000, [], [], shared)
+  expect(before).toMatchObject({ estimated: 90000, spent: 5000, free: 15000 })
+  expect(before.movements.map((e) => e.own)).toEqual([2000, 3000])
+  // Being paid back returns the money without counting as less spending again.
+  expect(
+    summarize([start, market, lunch, paidBack], month, 20000, [], [], shared)
+  ).toMatchObject({ estimated: 95000, spent: 5000, free: 15000 })
 })
 
 describe("card bills", () => {

@@ -1,4 +1,4 @@
-import { readPaymentCards } from "./account-data"
+import { readPaymentCards, readReceivables } from "./account-data"
 import { redirect } from "next/navigation"
 
 import { createClient } from "@/lib/server"
@@ -150,9 +150,11 @@ export async function getDashboardData(
       monthlyExpensesWithCard,
     },
     payments,
+    receivables,
   ] = await Promise.all([
     getCardData(user.id, currentMonth),
     readPaymentCards(supabase, user.id),
+    readReceivables(supabase, user.id),
   ])
   const filteredPurchases = sortPurchasesForDashboard(
     filterPurchases(purchasesWithProgress, filters)
@@ -240,6 +242,7 @@ export async function getDashboardData(
     composerData: buildExpenseComposerData({
       purchases: purchaseRecords,
       monthlyExpenses: monthlyExpenseRecords,
+      receivables,
       cardId: defaultCard.id,
       month: filters.month || currentMonth,
       today: getCurrentDateValue(),

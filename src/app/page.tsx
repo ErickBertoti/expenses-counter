@@ -27,7 +27,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   return (
     <main className="min-h-screen px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:px-8">
       <div className="mx-auto w-full max-w-7xl">
-        <AccountTabs />
+        <AccountTabs active="/" />
         <MobileDashboardShell
           dashboard={dashboard}
           focusColumnLabel={focusColumnLabel}
