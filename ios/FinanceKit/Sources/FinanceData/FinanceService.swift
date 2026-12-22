@@ -251,7 +251,7 @@ public final class FinanceService: Sendable {
         }
     }
 
-    // MARK: Cartões
+    // MARK: Compras e mensalidades
 
     public func save(_ purchase: PurchaseChange) async throws {
         _ = try await userID()
@@ -310,6 +310,80 @@ public final class FinanceService: Sendable {
             guard saved else { throw ServiceError.failed }
         } catch is PostgrestError {
             throw ServiceError.failed
+        }
+    }
+
+    // MARK: Gestão de cartões
+
+    public func save(_ card: CardChange) async throws {
+        let user = try await userID()
+        let values: JSONObject = [
+            "name": .string(card.name), "closing_day": card.closingDay.map(AnyJSON.integer) ?? .null,
+            "due_day": card.dueDay.map(AnyJSON.integer) ?? .null,
+        ]
+        try await changeCard {
+            if let id = card.id {
+                try await changed(
+                    client.from("cards").update(values).eq("id", value: id).eq("user_id", value: user))
+            } else {
+                try await insert("cards", user, values)
+            }
+        }
+    }
+
+    public func setDefaultCard(_ id: String) async throws {
+        let user = try await userID()
+        func cards() -> PostgrestQueryBuilder { client.from("cards") }
+        func setDefault(_ id: String) async throws -> Bool {
+            try await changed(
+                cards().update(["is_default": true] as JSONObject)
+                    .eq("id", value: id).eq("user_id", value: user).eq("is_archived", value: false))
+        }
+        // O banco aceita um padrão só, então o atual sai antes. Se o novo falhar, ele volta.
+        let previous: [ID] = try await cards().update(["is_default": false] as JSONObject)
+            .eq("user_id", value: user).eq("is_default", value: true).select("id").execute().value
+        do {
+            guard try await setDefault(id) else { throw ServiceError.failed }
+        } catch {
+            if let previous = previous.first { _ = try? await setDefault(previous.id) }
+            throw error is URLError
+                ? error
+                : ServiceError(message: "Não foi possível trocar o cartão padrão. Atualize e tente de novo.")
+        }
+    }
+
+    public func setCard(_ id: String, archived: Bool) async throws {
+        let user = try await userID()
+        try await changeCard(refusal: "O cartão padrão não pode ser arquivado. Escolha outro antes.") {
+            try await changed(
+                client.from("cards").update(["is_archived": .bool(archived)] as JSONObject)
+                    .eq("id", value: id).eq("user_id", value: user).eq("is_default", value: false))
+        }
+    }
+
+    /// O banco recusa excluir um cartão com compras, mensalidades ou pagamentos.
+    public func deleteCard(_ id: String) async throws {
+        let user = try await userID()
+        try await changeCard(refusal: "O cartão padrão não pode ser excluído. Escolha outro antes.") {
+            try await changed(
+                client.from("cards").delete()
+                    .eq("id", value: id).eq("user_id", value: user).eq("is_default", value: false))
+        }
+    }
+
+    private func changeCard(
+        refusal: String = ServiceError.failed.message, _ write: () async throws -> Bool
+    ) async throws {
+        do {
+            guard try await write() else { throw ServiceError(message: refusal) }
+        } catch let error as PostgrestError {
+            switch error.code {
+            case "23505": throw ServiceError(message: "Já existe um cartão com esse nome.")
+            case "23503":
+                throw ServiceError(
+                    message: "Esse cartão tem lançamentos. Arquive o cartão em vez de excluir.")
+            default: throw ServiceError.failed
+            }
         }
     }
 

@@ -2,46 +2,62 @@ import FinanceCore
 import SwiftUI
 
 struct CardsView: View {
-    private enum Section: String, CaseIterable { case purchases = "Compras", monthly = "Mensalidades" }
+    private enum Section: String, CaseIterable {
+        case purchases = "Compras", summary = "Resumo", monthly = "Mensais"
+    }
 
     let report: MonthReport
     @Environment(AppModel.self) private var model
     @State private var section = Section.purchases
-    @State private var query = ""
-    @State private var cardID: String?
-    @State private var showsDisabled = false
+    @State private var filters = CardFilters()
+    @State private var sort = PurchaseSort.standard
+    @State private var showsFilters = false
     @State private var problem: String?
 
     var body: some View {
+        let view = FilteredCards(report, filters: filters, sort: sort)
         MonthSwitcher()
         Panel(style: .brand) {
-            Label("Total do mês", systemImage: "creditcard").font(.headline)
-            Metric(cents: report.breakdown.totalCents)
+            Label(filters.isActive ? "Total do mês, com filtros" : "Total do mês", systemImage: "creditcard")
+                .font(.headline)
+            Metric(cents: view.breakdown.totalCents)
             Text(
-                "\(Money.format(report.breakdown.installmentCents)) em parcelas · "
-                    + "\(Money.format(report.breakdown.monthlyCents)) em mensalidades"
+                "\(Money.format(view.breakdown.installmentCents)) em parcelas · "
+                    + "\(Money.format(view.breakdown.monthlyCents)) em mensalidades"
             )
             .font(.footnote)
         }
-        if !report.invoices.isEmpty { invoices }
-        filters
+        invoices
+        Picker("Mostrar", selection: $section) {
+            ForEach(Section.allCases, id: \.self) { Text($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
+        search
+        if filters.isActive { activeFilters }
         if let problem { Text(problem).foregroundStyle(.danger) }
         switch section {
-        case .purchases: purchases
-        case .monthly: monthlyExpenses
+        case .purchases: purchases(view.purchases)
+        case .summary: SummaryView(view: view, report: report)
+        case .monthly: monthlyExpenses(view.monthlyExpenses)
         }
     }
 
     private var invoices: some View {
         Panel {
-            PanelTitle("Fatura por cartão")
+            HStack {
+                Text("Fatura por cartão").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                NavigationLink("Gerenciar") { CardsManager() }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.brand)
+            }
             DividedList(items: report.invoices) { invoice in
                 Button {
-                    cardID = cardID == invoice.id ? nil : invoice.id
+                    filters.cardID = filters.cardID == invoice.id ? nil : invoice.id
                 } label: {
                     HStack {
-                        Image(systemName: cardID == invoice.id ? "checkmark.circle.fill" : "creditcard")
-                            .foregroundStyle(cardID == invoice.id ? .brand : .mutedInk)
+                        Image(systemName: filters.cardID == invoice.id ? "checkmark.circle.fill" : "creditcard")
+                            .foregroundStyle(filters.cardID == invoice.id ? .brand : .mutedInk)
                             .frame(width: 26)
                         AdaptiveRow {
                             VStack(alignment: .leading, spacing: 2) {
@@ -61,31 +77,30 @@ struct CardsView: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(cardID == invoice.id ? .isSelected : [])
+                .accessibilityAddTraits(filters.cardID == invoice.id ? .isSelected : [])
                 .accessibilityHint("Mostra só este cartão")
             }
         }
     }
 
     private func details(of invoice: Invoice) -> String {
-        var parts = [invoice.itemCount == 1 ? "1 item" : "\(invoice.itemCount) itens"]
-        if let date = invoice.dueDate { parts.append("vence \(CivilDate.shortLabel(date))") }
-        parts.append("falta \(Money.format(invoice.remainingCents)) em parcelas")
-        return parts.joined(separator: " · ")
+        [
+            invoice.itemCount == 0
+                ? "Nada neste mês" : invoice.itemCount == 1 ? "1 item" : "\(invoice.itemCount) itens",
+            invoice.dueDate.map { "vence \(CivilDate.shortLabel($0))" },
+            invoice.remainingCents > 0 ? "falta \(Money.format(invoice.remainingCents)) em parcelas" : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private var filters: some View {
-        VStack(spacing: 12) {
-            Picker("Mostrar", selection: $section) {
-                ForEach(Section.allCases, id: \.self) { Text($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
+    private var search: some View {
+        HStack(spacing: 10) {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.mutedInk)
-                TextField("Buscar por descrição", text: $query)
+                TextField("Buscar por descrição", text: $filters.query)
                     .autocorrectionDisabled()
-                if !query.isEmpty {
-                    Button("Limpar busca", systemImage: "xmark.circle.fill") { query = "" }
+                    .submitLabel(.search)
+                if !filters.query.isEmpty {
+                    Button("Limpar busca", systemImage: "xmark.circle.fill") { filters.query = "" }
                         .labelStyle(.iconOnly)
                         .foregroundStyle(.mutedInk)
                 }
@@ -94,19 +109,43 @@ struct CardsView: View {
             .frame(minHeight: 44)
             .background(.panel, in: .rect(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.line) }
-            Toggle("Mostrar desativadas", isOn: $showsDisabled).font(.subheadline)
+            Button {
+                showsFilters = true
+            } label: {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .frame(width: 44, height: 44)
+                    .background(.panel, in: .rect(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.line) }
+            }
+            .accessibilityLabel("Filtros e ordem")
+        }
+        .sheet(isPresented: $showsFilters) {
+            FiltersSheet(
+                filters: $filters, sort: $sort, cards: model.data?.cards ?? [], month: report.month)
         }
     }
 
-    private func matches(_ description: String, card: String, isDisabled: Bool) -> Bool {
-        (showsDisabled || !isDisabled) && (cardID == nil || cardID == card)
-            && (query.isEmpty || description.localizedStandardContains(query))
+    private var activeFilters: some View {
+        HStack {
+            Text(filterLabels.joined(separator: " · ")).font(.footnote).foregroundStyle(.mutedInk)
+            Spacer()
+            Button("Limpar") { filters = CardFilters() }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.brand)
+        }
     }
 
-    @ViewBuilder private var purchases: some View {
-        let rows = report.purchases.filter {
-            matches($0.purchase.description, card: $0.purchase.cardID, isDisabled: $0.purchase.isDisabled)
-        }
+    private var filterLabels: [String] {
+        [
+            filters.query.isEmpty ? nil : "“\(filters.query)”",
+            filters.status.map(FiltersSheet.label),
+            filters.cardID.flatMap { id in model.data?.cards.first { $0.id == id }?.name },
+            filters.onlyThisMonth ? "só \(report.month.name.lowercased())" : nil,
+            filters.includesDisabled ? "com desativadas" : nil,
+        ].compactMap { $0 }
+    }
+
+    @ViewBuilder private func purchases(_ rows: [PurchaseProgress]) -> some View {
         if rows.isEmpty {
             ContentUnavailableView(
                 "Nenhuma compra encontrada", systemImage: "creditcard",
@@ -121,10 +160,7 @@ struct CardsView: View {
         }
     }
 
-    @ViewBuilder private var monthlyExpenses: some View {
-        let rows = report.monthlyExpenses.filter {
-            matches($0.description, card: $0.cardID, isDisabled: $0.isDisabled)
-        }
+    @ViewBuilder private func monthlyExpenses(_ rows: [MonthlyExpense]) -> some View {
         if rows.isEmpty {
             ContentUnavailableView(
                 "Nenhuma mensalidade encontrada", systemImage: "calendar",
@@ -226,5 +262,73 @@ private struct RecordActions: View {
             PanelButton(title: "Editar", action: edit)
             PanelButton(title: isDisabled ? "Reativar" : "Desativar", action: toggle)
         }
+    }
+}
+
+/// Status, cartão, ordem e o que entra nos totais.
+private struct FiltersSheet: View {
+    @Binding var filters: CardFilters
+    @Binding var sort: PurchaseSort
+    let cards: [Card]
+    let month: Month
+    @Environment(\.dismiss) private var dismiss
+
+    static func label(_ status: PurchaseStatus) -> String {
+        switch status {
+        case .active: "Em andamento"
+        case .completed: "Concluídas"
+        case .disabled: "Desativadas"
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Status", selection: $filters.status) {
+                        Text("Ativas e concluídas").tag(PurchaseStatus?.none)
+                        ForEach([PurchaseStatus.active, .completed, .disabled], id: \.self) {
+                            Text(Self.label($0)).tag(Optional($0))
+                        }
+                    }
+                    Picker("Cartão", selection: $filters.cardID) {
+                        Text("Todos").tag(String?.none)
+                        ForEach(cards) { card in
+                            Text(card.isArchived ? "\(card.name) (arquivado)" : card.name)
+                                .tag(Optional(card.id))
+                        }
+                    }
+                    Picker("Ordenar compras", selection: $sort) {
+                        ForEach(PurchaseSort.allCases) { Text($0.label) }
+                    }
+                }
+                .listRowBackground(Color.panel)
+                Section {
+                    Toggle("Só o que cai em \(month.name.lowercased())", isOn: $filters.onlyThisMonth)
+                    Toggle("Incluir desativadas nos totais", isOn: $filters.includesDisabled)
+                } footer: {
+                    Text("Incluir as desativadas mostra e soma os valores delas, sem reativar nada.")
+                        .foregroundStyle(.mutedInk)
+                }
+                .listRowBackground(Color.panel)
+                Section {
+                    Button("Limpar filtros") {
+                        filters = CardFilters()
+                        sort = .standard
+                    }
+                    .foregroundStyle(.brand)
+                    .disabled(!filters.isActive && sort == .standard)
+                }
+                .listRowBackground(Color.panel)
+            }
+            .tint(.brand)
+            .foregroundStyle(.ink)
+            .scrollContentBackground(.hidden)
+            .background(.page)
+            .navigationTitle("Filtros")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Pronto") { dismiss() }.fontWeight(.semibold) }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

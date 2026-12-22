@@ -167,6 +167,36 @@ struct DividedList<Item: Identifiable, Row: View>: View {
     }
 }
 
+/// Um nome, um valor e uma barra fina com a parte que ele representa.
+struct BarRow: View {
+    let title: String
+    var detail: String?
+    let value: String
+    /// De 0 a 1.
+    let share: Double
+    var color = Color.chart
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AdaptiveRow(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    if let detail { Text(detail).font(.caption).foregroundStyle(.mutedInk) }
+                }
+                Spacer()
+                Text(value).monospacedDigit()
+            }
+            GeometryReader { area in
+                Capsule().fill(.muted)
+                Capsule().fill(color).frame(width: area.size.width * min(1, max(0, share)))
+            }
+            .frame(height: 8)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct Tag: View {
     let text: String
     var color = Color.mutedInk

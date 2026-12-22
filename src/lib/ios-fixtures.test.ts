@@ -1,14 +1,26 @@
 import { describe, expect, it } from "vitest"
 
-import { buildCardInvoiceSummaries, getCardDueDate, suggestFirstInstallmentMonth } from "./cards"
+import { buildDashboardAnalytics } from "./analytics"
+import {
+  buildCardInvoiceSummaries,
+  countCardUsage,
+  formatCardSchedule,
+  getCardDueDate,
+  suggestFirstInstallmentMonth,
+} from "./cards"
 import { categories, normalizeTime, parseBalance, summarize, type Entry } from "./ledger"
+import { buildMonthlyExportModel, buildMonthlyExportText } from "./monthly-export"
+import { sortPurchases, type PurchaseSortKey, type SortDirection } from "./purchase-sorting"
 import {
   addMonthsToMonthKey,
   buildMonthlyBreakdowns,
   buildMonthlyExpenseWithCard,
+  buildMonthlySummaries,
   buildPurchaseWithProgress,
   compareMonthKeys,
   emptyMonthlyBreakdown,
+  filterMonthlyExpenses,
+  filterPurchases,
   formatCentsForInput,
   formatCurrencyFromCents,
   formatDateLabel,
@@ -19,6 +31,7 @@ import {
   isValidInstallmentSchedule,
   isValidMonthKey,
   parseCurrencyInputToCents,
+  shouldIncludeDisabledInAnalytics,
   sortMonthlyExpensesForDashboard,
   sortPurchasesForDashboard,
   splitInstallments,
@@ -32,7 +45,12 @@ import {
   type Receivable,
   type SplitDraft,
 } from "./receivables"
-import type { CardRecord, MonthlyExpenseRecord, PurchaseRecord } from "./types"
+import type {
+  CardRecord,
+  DashboardFilters,
+  MonthlyExpenseRecord,
+  PurchaseRecord,
+} from "./types"
 
 /**
  * The iOS app repeats these rules in Swift (`ios/FinanceKit`). This test writes what the
@@ -226,7 +244,24 @@ function createScenario(seed: number) {
       amount_cents: int(0, 300000),
     }))
   const month = pick([CURRENT, CURRENT, "2026-11", "2026-10", "2027-01"])
-  return { month, cards, purchases, monthlyExpenses, entries, receivables, limits }
+  const filters = {
+    query: chance(0.3) ? pick(["ÁR", "tênis", "o", "mensal", "nada"]) : "",
+    status: chance(0.5) ? pick(["active", "completed", "disabled"] as const) : null,
+    cardID: chance(0.3) ? pick(cards).id : null,
+    includesDisabled: chance(0.3),
+    onlyThisMonth: chance(0.4),
+  }
+  return { month, cards, purchases, monthlyExpenses, entries, receivables, limits, filters }
+}
+
+const sorts: Record<string, [PurchaseSortKey, SortDirection] | null> = {
+  standard: null,
+  installment: ["installment", "descending"],
+  total: ["total", "descending"],
+  remaining: ["remaining", "descending"],
+  duration: ["duration", "descending"],
+  completion: ["completion", "ascending"],
+  name: ["purchase", "ascending"],
 }
 
 /** The same steps as `gastos/page.tsx`, `receber/page.tsx` and `getDashboardData`. */
@@ -263,6 +298,39 @@ function calculate(input: ReturnType<typeof createScenario>) {
     sharedByEntry(receivables)
   )
   const owed = summarizeReceivables(receivables, entries, input.purchases)
+
+  const filters: DashboardFilters = {
+    query: input.filters.query,
+    status: input.filters.status ?? "all",
+    includeDisabled: input.filters.includesDisabled,
+    month: input.filters.onlyThisMonth ? month : "",
+    cardId: input.filters.cardID ?? "",
+    view: "summary",
+    editId: "",
+    monthlyEditId: "",
+    flash: "",
+  }
+  const listed = sortPurchasesForDashboard(filterPurchases(purchases, filters))
+  const everyMonth = { ...filters, month: "" }
+  const counted = {
+    purchases: filterPurchases(purchases, everyMonth),
+    monthlyExpenses: filterMonthlyExpenses(monthlyExpenses, everyMonth),
+  }
+  const window = {
+    focusMonth: month,
+    includeDisabled: shouldIncludeDisabledInAnalytics(filters),
+    referenceMonthKey: CURRENT,
+  }
+  const filteredBreakdowns = buildMonthlyBreakdowns({ ...counted, ...window })
+  const analytics = buildDashboardAnalytics({
+    breakdowns: filteredBreakdowns,
+    currentMonth: CURRENT,
+    focusBreakdown:
+      filteredBreakdowns.find((row) => row.month === month) ?? emptyMonthlyBreakdown(month),
+    focusMonth: month,
+    purchases: counted.purchases,
+    summaries: buildMonthlySummaries(counted.purchases, counted.monthlyExpenses, window),
+  })
   const item = (row: (typeof owed)["settled"][number]) => ({
     id: row.id,
     label: row.label,
@@ -337,6 +405,68 @@ function calculate(input: ReturnType<typeof createScenario>) {
       settled: owed.settled.map(item),
       known: knownPeople(receivables),
     },
+    filtered: {
+      sorts: Object.fromEntries(
+        Object.entries(sorts).map(([name, sort]) => [
+          name,
+          sortPurchases(listed, month, sort?.[0] ?? null, sort?.[1] ?? "ascending").map(
+            (row) => row.id
+          ),
+        ])
+      ),
+      monthlyExpenses: sortMonthlyExpensesForDashboard(
+        filterMonthlyExpenses(monthlyExpenses, filters)
+      ).map((row) => row.id),
+      timeline: analytics.timeline.map((point) => ({
+        month: point.month,
+        label: point.shortLabel,
+        totalCents: point.totalAmountCents,
+        installmentCents: point.installmentTotalCents,
+        monthlyCents: point.monthlyTotalCents,
+        itemCount: point.itemCount,
+        top: point.topItemDescription,
+      })),
+      impacts: analytics.monthlyImpacts.map((item) => ({
+        description: item.description,
+        detail: item.detail,
+        cents: item.amountCents,
+        percentage: item.percentage,
+        isOther: item.isOther,
+      })),
+      rankings: Object.fromEntries(
+        Object.entries(analytics.rankings).map(([key, rows]) => [key, rows.map((row) => row.id)])
+      ),
+      peak: analytics.insights.peak?.month ?? null,
+      nextDrop: analytics.insights.nextDrop && {
+        from: analytics.insights.nextDrop.fromMonth,
+        to: analytics.insights.nextDrop.toMonth,
+        cents: analytics.insights.nextDrop.amountCents,
+        leaving: analytics.insights.nextDrop.departingItems,
+      },
+      percentages: [
+        analytics.focusComposition.installmentPercentage,
+        analytics.focusComposition.monthlyPercentage,
+      ],
+      byCard: analytics.cardComposition.map((card) => ({
+        id: card.card_id,
+        cents: card.total_amount_cents,
+        itemCount: card.item_count,
+      })),
+      rows: analytics.monthlyRows.map((row) => ({
+        month: row.month,
+        change: row.deltaAmountCents,
+        percentage: row.deltaPercentage,
+      })),
+    },
+    exportText: buildMonthlyExportText(
+      buildMonthlyExportModel({ breakdown, monthlyExpenses, purchases })
+    ),
+    schedules: cards.map(formatCardSchedule),
+    usage: countCardUsage(
+      input.purchases,
+      input.monthlyExpenses,
+      entries.flatMap((entry) => (entry.card_id ? [{ card_id: entry.card_id }] : []))
+    ),
   }
 }
 

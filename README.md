@@ -48,7 +48,7 @@ Skip the version insert if the Supabase CLI already recorded it.
 
 A native SwiftUI app for iPhone lives in [`ios`](ios). It talks to Supabase directly, with the same account and row level security as the site, so it does not depend on Vercel.
 
-- **Tabs:** Meus gastos, Cartões and A receber. Charts, export and card management are only on the site for now.
+- **Tabs:** Meus gastos, Cartões and A receber, with the same forms, charts, filters, month export and card management as the site. Saving needs a connection; without one the app shows the last data it downloaded.
 - **Widgets:** *Saldo e após as contas* and *A receber*. They show a summary the app saves after each update, with its time. Changes made on the site appear when the app opens or when iOS runs its background refresh.
 - **Dynamic Island:** *Modo compras* adds up items while you shop and shows what is left of the month's limit. *Fatura vence hoje* starts at 9:00 on a card's due day while its bill is open. It needs a due day on the card, and paying there only records the payment.
 
