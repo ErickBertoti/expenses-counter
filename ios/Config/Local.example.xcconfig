@@ -1,0 +1,8 @@
+// Em .xcconfig, "//" começa um comentário. Por isso o endereço vai sem "https://".
+APP_BUNDLE_ID = com.erickbertoti.despesas
+DEVELOPMENT_TEAM =
+SUPABASE_SCHEME = https
+SUPABASE_HOST = seu-projeto.supabase.co
+SUPABASE_PUBLISHABLE_KEY =
+SITE_HOST = seu-dominio.vercel.app
+LOCAL_SUPABASE_PUBLISHABLE_KEY =

@@ -1,0 +1,228 @@
+import Foundation
+import Supabase
+import Testing
+
+@testable import FinanceCore
+@testable import FinanceData
+
+private let key = ProcessInfo.processInfo.environment["LOCAL_SUPABASE_KEY"]
+
+private final class MemoryStorage: AuthLocalStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Data] = [:]
+    func store(key: String, value: Data) { lock.withLock { values[key] = value } }
+    func retrieve(key: String) -> Data? { lock.withLock { values[key] } }
+    func remove(key: String) { lock.withLock { values[key] = nil } }
+}
+
+/// Usa a conta fictícia de `supabase/seed.sql` e só fala com este computador.
+@Suite(.serialized, .enabled(if: key != nil, "defina LOCAL_SUPABASE_KEY"))
+struct LocalSupabaseTests {
+    private func service() async throws -> FinanceService {
+        let service = FinanceService(
+            url: URL(string: "http://127.0.0.1:54321")!, key: key!, storage: MemoryStorage())
+        try await service.signIn(email: "teste@example.com", password: "senha-de-teste")
+        return service
+    }
+    private func ago(_ seconds: TimeInterval) -> String { Clock.time(.now.addingTimeInterval(-seconds)) }
+    private func expense(
+        _ name: String, id: String? = nil, cents: Int = 9000, time: String? = nil, included: Bool = false,
+        parts: [SplitPart] = []
+    ) -> AccountChange {
+        .entry(
+            id: id, kind: .expense, moment: .init(time: time ?? ago(60), included: included), cents: cents,
+            description: name, category: .leisure, parts: parts)
+    }
+    private func message(_ action: () async throws -> Void) async -> String? {
+        do {
+            try await action()
+            return nil
+        } catch { return (error as? ServiceError)?.message ?? "\(error)" }
+    }
+
+    @Test func refusesAWrongPassword() async throws {
+        let service = FinanceService(
+            url: URL(string: "http://127.0.0.1:54321")!, key: key!, storage: MemoryStorage())
+        #expect(await message { _ = try await service.load() } == ServiceError.sessionExpired.message)
+        #expect(
+            await message { try await service.signIn(email: "teste@example.com", password: "outra-senha") }
+                == "Email ou senha inválidos.")
+    }
+
+    @Test func splitExpenseFromStartToFinish() async throws {
+        let service = try await service()
+        let before = try await service.load()
+        #expect(before.cards.count == 3)
+        #expect(before.cards.first?.isDefault == true)
+
+        let name = "Teste \(UUID())"
+        try await service.apply(
+            expense(name, parts: [.init(person: "Bia", amountCents: 3000), .init(person: "Caio", amountCents: 3000)]))
+        var data = try await service.load()
+        let entry = try #require(data.entries.first { $0.description == name })
+        var parts = data.receivables.filter { $0.entryID == entry.id }
+        #expect(parts.map(\.amountCents) == [3000, 3000])
+
+        // Tira uma pessoa e muda o valor da outra.
+        let bia = try #require(parts.first { $0.person == "Bia" })
+        try await service.apply(
+            expense(name, id: entry.id, parts: [.init(id: bia.id, person: "Bia", amountCents: 4500)]))
+        data = try await service.load()
+        parts = data.receivables.filter { $0.entryID == entry.id }
+        #expect(parts.map(\.id) == [bia.id])
+        #expect(parts.first?.amountCents == 4500)
+
+        // Com um recebimento registrado, nem a divisão nem o gasto podem sumir.
+        let receipt = AccountChange.receipt(
+            id: nil, receivableID: bia.id, moment: .init(time: ago(30), included: false), cents: 1000,
+            description: "Bia · \(name)")
+        try await service.apply(receipt)
+        #expect(await message { try await service.apply(.deleteEntry(id: entry.id)) }?.contains("recebimento") == true)
+        #expect(await message { try await service.apply(expense(name, id: entry.id)) }?.contains("recebimento") == true)
+        #expect(
+            await message {
+                try await service.apply(
+                    expense(name, id: entry.id, parts: [.init(id: UUID().uuidString, person: "X", amountCents: 1)]))
+            } != nil)
+
+        data = try await service.load()
+        let received = try #require(data.entries.first { $0.receivableID == bia.id })
+        #expect(received.kind == .income)
+        try await service.apply(
+            .receipt(
+                id: received.id, receivableID: bia.id, moment: .init(time: ago(30), included: false),
+                cents: 4500, description: ""))
+        data = try await service.load()
+        #expect(data.receivablesSummary.settled.contains { $0.id == bia.id })
+
+        try await service.apply(.deleteEntry(id: received.id))
+        try await service.apply(.deleteEntry(id: entry.id))
+        #expect(try await service.load() == before)
+        #expect(await message { try await service.apply(.deleteEntry(id: entry.id)) } == "Não foi possível salvar. Atualize e tente novamente.")
+    }
+
+    @Test func includedEntriesFollowTheirBalance() async throws {
+        let service = try await service()
+        let before = try await service.load()
+        let (first, later, earlier) = (ago(600), ago(500), ago(700))
+        try await service.apply(.balance(id: nil, time: first, cents: 100_000))
+        #expect(
+            await message { try await service.apply(.balance(id: nil, time: first, cents: 1)) }
+                == "Já existe um saldo nesse horário.")
+        let name = "Teste \(UUID())"
+        try await service.apply(expense(name, time: first, included: true))
+        let balance = try #require(
+            try await service.load().entries.first {
+                $0.kind == .balance && Clock.normalize($0.occurredAt) == first
+            })
+        for time in [later, earlier] {
+            try await service.apply(.balance(id: balance.id, time: time, cents: 90_000))
+            let data = try await service.load()
+            let moved = data.entries.filter { $0.id == balance.id || $0.description == name }
+            #expect(moved.map { Clock.normalize($0.occurredAt) } == [time, time])
+            #expect(data.entries.first { $0.id == balance.id }?.amountCents == 90_000)
+        }
+        // Mover para cima de outro saldo falha e devolve o lançamento ao lugar.
+        try await service.apply(.balance(id: nil, time: first, cents: 1))
+        try await service.apply(.balance(id: nil, time: ago(900), cents: 2))
+        let data = try await service.load()
+        let older = try #require(data.entries.first { $0.kind == .balance && $0.amountCents == 2 })
+        #expect(
+            await message {
+                try await service.apply(
+                    .balance(id: balance.id, time: Clock.normalize(older.occurredAt), cents: 1))
+            } == "Já existe um saldo nesse horário.")
+        let after = try await service.load()
+        #expect(after.entries.first { $0.description == name }.map { Clock.normalize($0.occurredAt) } == earlier)
+
+        for entry in after.entries where !before.entries.contains(where: { $0.id == entry.id }) {
+            try await service.apply(.deleteEntry(id: entry.id))
+        }
+        #expect(try await service.load() == before)
+    }
+
+    @Test func paymentsLimitsAndDebts() async throws {
+        let service = try await service()
+        let before = try await service.load()
+        let month = Clock.month()
+        func bills(_ data: Finances) -> [Bill] { data.month(month, current: month).summary.bills }
+        // Precisa de uma fatura em aberto. Se todas foram pagas à mão, rode `npx supabase db reset`.
+        let unpaid = try #require(bills(before).first { $0.open > 100 })
+        let (card, open) = (unpaid.invoice.card, unpaid.open)
+        func bill(_ data: Finances) -> Bill? { bills(data).first { $0.id == card.id } }
+        func payment(_ id: String?, settles: Bool) -> AccountChange {
+            .payment(
+                id: id, moment: .init(time: ago(20), included: false), cents: 100, cardID: card.id,
+                month: month, settles: settles)
+        }
+        try await service.apply(payment(nil, settles: false))
+        var data = try await service.load()
+        #expect(bill(data)?.open == open - 100)
+        let saved = try #require(data.entries.first { $0.cardID == card.id && $0.amountCents == 100 })
+        try await service.apply(payment(saved.id, settles: true))
+        #expect(bill(try await service.load())?.open == 0)
+        try await service.apply(.deleteEntry(id: saved.id))
+
+        try await service.apply(.limit(month: month, cents: 5000))
+        try await service.apply(.limit(month: month, cents: 7000))
+        #expect(try await service.load().limit(for: month)?.amountCents == 7000)
+        try await service.apply(.removeLimit(month: month))
+        #expect(try await service.load().limit(for: month) == before.limit(for: month))
+
+        let name = "Teste \(UUID())"
+        try await service.apply(.debt(id: nil, person: "Eva", cents: 100, description: name, since: "2026-01-02"))
+        data = try await service.load()
+        let debt = try #require(data.receivables.first { $0.description == name })
+        try await service.apply(.debt(id: debt.id, person: "Eva", cents: 250, description: name, since: "2026-01-03"))
+        #expect(try await service.load().receivables.first { $0.id == debt.id }?.amountCents == 250)
+        try await service.apply(.deleteDebt(id: debt.id))
+        #expect(try await service.load() == before)
+    }
+
+    @Test func purchasesAndMonthlyExpenses() async throws {
+        let service = try await service()
+        let before = try await service.load()
+        let month = Clock.month()
+        let name = "Teste \(UUID())"
+        var draft = PurchaseDraft(cards: before.cards, month: month)
+        draft.description = name
+        draft.amount = "300"
+        draft.installmentCount = 3
+        draft.split.rows = [.init(person: "Bia")]
+        try await service.save(draft.change())
+        var data = try await service.load()
+        let purchase = try #require(data.purchases.first { $0.description == name })
+        #expect(purchase.notes == nil)
+        #expect(data.receivables.first { $0.purchaseID == purchase.id }?.amountCents == 15000)
+
+        var edit = PurchaseDraft(editing: purchase, cards: data.cards, receivables: data.receivables)
+        #expect(edit.split.mode == .equal)
+        edit.amount = "400"
+        edit.notes = "Nota"
+        try await service.save(edit.change())
+        try await service.setPurchase(purchase.id, disabled: true)
+        data = try await service.load()
+        let edited = try #require(data.purchases.first { $0.id == purchase.id })
+        #expect(edited.totalCents == 40000 && edited.notes == "Nota" && edited.isDisabled)
+
+        var monthly = MonthlyExpenseDraft(cards: before.cards, month: month)
+        monthly.description = name
+        monthly.amount = "10"
+        monthly.endMonth = month + 2
+        try await service.save(monthly.change())
+        data = try await service.load()
+        let expense = try #require(data.monthlyExpenses.first { $0.description == name })
+        var change = MonthlyExpenseDraft(editing: expense)
+        change.endMonth = nil
+        try await service.save(change.change())
+        try await service.setMonthlyExpense(expense.id, disabled: true)
+        data = try await service.load()
+        let changed = try #require(data.monthlyExpenses.first { $0.id == expense.id })
+        #expect(changed.endMonth == nil && changed.isDisabled)
+
+        // O app não exclui compras nem mensalidades, como o site. O teste limpa direto.
+        try await service.client.from("purchases").delete().eq("id", value: purchase.id).execute()
+        try await service.client.from("monthly_expenses").delete().eq("id", value: expense.id).execute()
+        #expect(try await service.load() == before)
+    }
+}

@@ -44,6 +44,55 @@ Run the migrations that are still missing in the SQL Editor, in order and before
 
 Skip the version insert if the Supabase CLI already recorded it.
 
+## iOS app
+
+A native SwiftUI app for iPhone lives in [`ios`](ios). It talks to Supabase directly, with the same account and row level security as the site, so it does not depend on Vercel.
+
+- **Tabs:** Meus gastos, Cartões and A receber. Charts, export and card management are only on the site for now.
+- **Widgets:** *Saldo e após as contas* and *A receber*. They show a summary the app saves after each update, with its time. Changes made on the site appear when the app opens or when iOS runs its background refresh.
+- **Dynamic Island:** *Modo compras* adds up items while you shop and shows what is left of the month's limit. *Fatura vence hoje* starts at 9:00 on a card's due day while its bill is open. It needs a due day on the card, and paying there only records the payment.
+
+### Shared rules
+
+The calculations exist twice: in `src/lib` and in `ios/FinanceKit`. [`ios-fixtures.test.ts`](src/lib/ios-fixtures.test.ts) writes what the site calculates to JSON files that the Swift tests also check. After changing a rule on purpose, update both sides:
+
+```bash
+npm test -- -u
+```
+
+```bash
+swift test --package-path ios/FinanceKit
+```
+
+### Installing on an iPhone
+
+You need Xcode 27, an iPhone with iOS 27 and an Apple account added to Xcode.
+
+1. Create the private settings, which git ignores, and fill in the values:
+
+   ```bash
+   cp ios/Config/Local.example.xcconfig ios/Config/Local.xcconfig
+   ```
+
+2. Open `ios/Despesas.xcodeproj`, choose the **Despesas** scheme and your iPhone, and run.
+3. The first time, trust the developer on the iPhone in Ajustes › Geral › VPN e Gerenciamento de Dispositivo.
+
+With a free Apple account the app stops opening after 7 days. Run it again from Xcode to renew it. Data and sign-in are kept.
+
+### Testing without real data
+
+The **Despesas (teste local)** scheme only talks to a Supabase running on your computer, with the fictional account in [`supabase/seed.sql`](supabase/seed.sql). It needs Docker.
+
+```bash
+npx supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
+```
+
+Copy the publishable key it prints to `LOCAL_SUPABASE_PUBLISHABLE_KEY` in `Local.xcconfig`. The same key also turns on the tests that write to the local database:
+
+```bash
+LOCAL_SUPABASE_KEY=sb_publishable_... swift test --package-path ios/FinanceKit
+```
+
 ## Technical highlights
 
 - **Per-user data isolation:** every table uses PostgreSQL row level security, and the app uses only Supabase's publishable key, with no `service_role` key.
@@ -54,7 +103,7 @@ Skip the version insert if the Supabase CLI already recorded it.
 
 ## Tech stack
 
-Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth and PostgreSQL) · Zod · Vitest · Vercel
+Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth and PostgreSQL) · Zod · Vitest · Vercel · SwiftUI · WidgetKit · ActivityKit
 
 ## Running locally
 
