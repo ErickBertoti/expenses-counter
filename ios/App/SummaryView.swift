@@ -7,7 +7,9 @@ struct SummaryView: View {
     let view: FilteredCards
     let report: MonthReport
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var size
     @State private var ranking = CardAnalytics.Ranking.installment
+    @AppStorage("mesesComDetalhes") private var showsMonthDetails = false
 
     private var analytics: CardAnalytics { view.analytics }
 
@@ -158,7 +160,12 @@ struct SummaryView: View {
     /// Todos os valores do gráfico, em texto.
     private var months: some View {
         Panel {
-            PanelTitle("Mês a mês")
+            AdaptiveRow {
+                PanelTitle("Mês a mês")
+                if !analytics.rows.isEmpty {
+                    DetailsButton(label: "Detalhes de cada mês", isOpen: $showsMonthDetails)
+                }
+            }
             if analytics.rows.isEmpty {
                 Text("Cadastre uma compra ou mensalidade para ver os meses.").foregroundStyle(.mutedInk)
             }
@@ -166,17 +173,26 @@ struct SummaryView: View {
                 Button {
                     model.month = row.point.month
                 } label: {
-                    AdaptiveRow {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(row.point.month.label).fontWeight(.medium)
-                                if row.point.month == report.month { Tag(text: "Em foco") }
+                    VStack(alignment: .leading, spacing: 2) {
+                        AdaptiveRow {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(row.point.month.label)
+                                        .fontWeight(.medium)
+                                        .lineLimit(size.isAccessibilitySize ? nil : 1)
+                                        .minimumScaleFactor(0.85)
+                                    if row.point.month == report.month { Tag(text: "Em foco") }
+                                }
+                                Text(change(of: row)).font(.caption).foregroundStyle(.mutedInk)
                             }
-                            Text(change(of: row)).font(.caption).foregroundStyle(.mutedInk)
+                            .layoutPriority(1)
+                            Spacer()
+                            Text(Money.format(row.point.totalCents))
+                                .fontWeight(.semibold)
+                                .monospacedDigit()
+                                .fixedSize()
                         }
-                        .layoutPriority(1)
-                        Spacer()
-                        Text(Money.format(row.point.totalCents)).fontWeight(.semibold).monospacedDigit()
+                        if showsMonthDetails { details(of: row.point) }
                     }
                     .padding(.vertical, 8)
                     .contentShape(.rect)
@@ -185,6 +201,18 @@ struct SummaryView: View {
                 .accessibilityHint("Mostra este mês")
             }
         }
+    }
+
+    @ViewBuilder private func details(of point: CardAnalytics.Point) -> some View {
+        Group {
+            Text(
+                "\(Money.format(point.installmentCents)) em parcelas · "
+                    + "\(Money.format(point.monthlyCents)) em mensalidades")
+            if let top = point.top { Text("Maior: \(top.description), \(Money.format(top.cents))") }
+        }
+        .font(.caption)
+        .foregroundStyle(.mutedInk)
+        .multilineTextAlignment(.leading)
     }
 
     private func change(of row: CardAnalytics.Row) -> String {

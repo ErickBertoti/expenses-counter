@@ -46,7 +46,7 @@ final class AppModel {
     var month: Month {
         didSet { if month != oldValue { rebuild() } }
     }
-    private var current: Month
+    private(set) var current: Month
     private var latestLoad = 0
     private var pendingLink: AppLink?
 

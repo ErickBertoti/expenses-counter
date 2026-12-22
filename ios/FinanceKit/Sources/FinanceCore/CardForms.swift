@@ -35,7 +35,7 @@ public struct PurchaseDraft: Hashable, Sendable, Identifiable {
     public var notes: String
     public var split: SplitDraft
 
-    private let cards: [Card]
+    private var cards: [Card]
     /// Depois que o mês é escolhido à mão, cartão e data deixam de mudá-lo.
     private var monthWasEdited: Bool
 
@@ -78,6 +78,11 @@ public struct PurchaseDraft: Hashable, Sendable, Identifiable {
     public mutating func setCard(_ id: String) {
         cardID = id
         applySuggestion()
+    }
+    /// Escolhe um cartão criado com o formulário já aberto.
+    public mutating func add(_ card: Card) {
+        cards.append(card)
+        setCard(card.id)
     }
     public mutating func setPurchaseDate(_ date: String) {
         purchaseDate = date

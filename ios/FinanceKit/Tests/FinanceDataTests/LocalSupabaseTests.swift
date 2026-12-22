@@ -241,13 +241,14 @@ struct LocalSupabaseTests {
         var draft = CardDraft()
         draft.name = " \(name) "
         draft.closingDay = 28
-        try await service.save(draft.change())
+        let created = try await service.save(draft.change())
         #expect(
             await message { try await service.save(CardChange(name: name.uppercased())) }
                 == "Já existe um cartão com esse nome.")
         var card = try #require(try await service.load().cards.first { $0.name == name })
-        #expect(card.closingDay == 28 && card.dueDay == nil && !card.isDefault)
-        try await service.save(CardChange(id: card.id, name: name, closingDay: nil, dueDay: 5))
+        #expect(card == created && card.closingDay == 28 && card.dueDay == nil && !card.isDefault)
+        let edited = try await service.save(CardChange(id: card.id, name: name, closingDay: nil, dueDay: 5))
+        #expect(edited.id == card.id && edited.dueDay == 5)
 
         try await service.setDefaultCard(card.id)
         var cards = try await service.load().cards

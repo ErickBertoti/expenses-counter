@@ -168,6 +168,7 @@ struct FinancesParity {
             struct Drop: Decodable, Equatable { let from: Month, to: Month, cents: Int, leaving: [String] }
             struct Card: Decodable, Equatable { let id: String, cents: Int, itemCount: Int }
             struct Row: Decodable, Equatable { let month: Month, change: Int, percentage: Int? }
+            let remainingCents: Int, activePurchases: Int, activeMonthlyExpenses: Int
             let sorts: [String: [String]], monthlyExpenses: [String], timeline: [Point]
             let impacts: [Impact], rankings: [String: [String]], peak: Month?, nextDrop: Drop?
             let percentages: [Int], byCard: [Card], rows: [Row]
@@ -265,6 +266,9 @@ extension FinancesParity.Expected.Filtered {
     init(_ report: MonthReport, _ filters: CardFilters) {
         let view = FilteredCards(report, filters: filters)
         let analytics = view.analytics
+        remainingCents = view.remainingCents
+        activePurchases = view.activePurchaseCount
+        activeMonthlyExpenses = view.activeMonthlyExpenseCount
         sorts = Dictionary(
             uniqueKeysWithValues: PurchaseSort.allCases.map {
                 ($0.rawValue, FilteredCards(report, filters: filters, sort: $0).purchases.map(\.id))

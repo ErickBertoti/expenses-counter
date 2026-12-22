@@ -127,6 +127,17 @@ struct CardFormTests {
         #expect(draft.firstMonth == december)
     }
 
+    @Test func choosesACardCreatedWithTheFormOpen() throws {
+        var draft = PurchaseDraft(cards: [card], month: december, today: "2026-12-02")
+        draft.description = "TV"
+        draft.amount = "100"
+        draft.add(Card(id: "n", name: "Novo", isDefault: false, closingDay: 2, dueDay: 1, isArchived: false))
+        // Fecha no dia 2, então a compra cai na fatura seguinte, que vence um mês depois.
+        #expect(draft.firstMonth == december + 2)
+        let change = try draft.change()
+        #expect(change.cardID == "n" && change.totalCents == 10000)
+    }
+
     @Test func refusesInvalidPurchases() throws {
         var draft = PurchaseDraft(cards: [card], month: december, today: "2026-12-02")
         draft.description = "TV"

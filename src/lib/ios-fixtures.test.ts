@@ -431,6 +431,17 @@ function calculate(input: ReturnType<typeof createScenario>) {
       known: knownPeople(receivables),
     },
     filtered: {
+      remainingCents: listed.reduce(
+        (total, row) =>
+          row.status === "disabled" && !window.includeDisabled
+            ? total
+            : total + row.remaining_amount_cents,
+        0
+      ),
+      activePurchases: listed.filter((row) => row.status === "active").length,
+      activeMonthlyExpenses: filterMonthlyExpenses(monthlyExpenses, filters).filter(
+        (row) => !row.is_disabled
+      ).length,
       sorts: Object.fromEntries(
         Object.entries(sorts).map(([name, sort]) => [
           name,

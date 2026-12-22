@@ -113,18 +113,20 @@ struct CardsManager: View {
 struct CardEditor: View {
     @State var draft: CardDraft
     private let original: CardDraft
+    private let saved: (Card) -> Void
     @Environment(AppModel.self) private var model
 
-    init(draft: CardDraft) {
+    init(draft: CardDraft, saved: @escaping (Card) -> Void = { _ in }) {
         _draft = State(initialValue: draft)
         original = draft
+        self.saved = saved
     }
 
     var body: some View {
         EditorSheet(
             title: draft.cardID == nil ? "Novo cartão" : "Editar cartão", hasChanges: draft != original
         ) {
-            try await model.service.save(draft.change())
+            saved(try await model.service.save(draft.change()))
         } fields: {
             Section {
                 TextField("Nome", text: $draft.name, prompt: Text("Nome. Ex.: Nubank, cartão da mãe"))

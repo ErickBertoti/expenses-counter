@@ -90,6 +90,11 @@ public struct FilteredCards: Sendable {
     public let breakdown: MonthBreakdown
     public let analytics: CardAnalytics
 
+    /// O que ainda falta pagar nas compras da lista.
+    public var remainingCents: Int { purchases.reduce(0) { $0 + $1.remainingCents } }
+    public var activePurchaseCount: Int { purchases.count { $0.status == .active } }
+    public var activeMonthlyExpenseCount: Int { monthlyExpenses.count { !$0.isDisabled } }
+
     public init(_ report: MonthReport, filters: CardFilters, sort: PurchaseSort = .standard) {
         let month = report.month
         let listMonth = filters.onlyThisMonth ? month : nil
