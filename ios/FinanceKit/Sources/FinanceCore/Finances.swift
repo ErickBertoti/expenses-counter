@@ -25,6 +25,12 @@ public struct Finances: Codable, Sendable, Equatable {
         MonthReport(self, month: month, current: current)
     }
 
+    /// Quantos lançamentos usam cada cartão. Um cartão em uso não pode ser excluído.
+    public var cardUsage: [String: Int] {
+        (purchases.map(\.cardID) + monthlyExpenses.map(\.cardID) + entries.compactMap(\.cardID))
+            .reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
     public var receivablesSummary: ReceivablesSummary {
         ReceivablesSummary(receivables: receivables, entries: entries, purchases: purchases)
     }
@@ -37,6 +43,7 @@ public struct Finances: Codable, Sendable, Equatable {
 
 public struct MonthReport: Sendable {
     public let month: Month
+    public let current: Month
     public let purchases: [PurchaseProgress]
     public let monthlyExpenses: [MonthlyExpense]
     public let breakdowns: [MonthBreakdown]
@@ -45,6 +52,7 @@ public struct MonthReport: Sendable {
     public let summary: MonthSummary
     /// O mês em que o limite em vigor foi definido.
     public let limitMonth: Month?
+    let cardNames: [String: String]
 
     init(_ data: Finances, month: Month, current: Month) {
         let names = Dictionary(data.cards.map { ($0.id, $0.name) }, uniquingKeysWith: { $1 })
@@ -52,7 +60,8 @@ public struct MonthReport: Sendable {
             PurchaseProgress($0, cardName: names[$0.cardID] ?? "Cartão", current: current)
         }
         breakdowns = MonthBreakdown.build(
-            purchases: purchases, monthlyExpenses: data.monthlyExpenses, focus: month, current: current)
+            purchases: purchases, monthlyExpenses: data.monthlyExpenses, cardNames: names, focus: month,
+            current: current)
         breakdown = breakdowns.first { $0.month == month } ?? MonthBreakdown(month: month)
         invoices = Invoice.build(breakdown: breakdown, cards: data.cards, purchases: purchases)
         let limit = data.limit(for: month)
@@ -64,6 +73,8 @@ public struct MonthReport: Sendable {
             },
             shared: data.receivables.sharedByEntry)
         self.month = month
+        self.current = current
+        cardNames = names
         self.purchases = purchases.sortedForList()
         self.monthlyExpenses = data.monthlyExpenses.sortedForList()
     }

@@ -110,6 +110,20 @@ struct FinancesParity {
     struct Input: Decodable {
         let month: Month, cards: [Card], purchases: [Purchase], monthlyExpenses: [MonthlyExpense]
         let entries: [Entry], receivables: [Receivable], limits: [SpendingLimit]
+        let filters: Filters
+    }
+    struct Filters: Decodable {
+        let query: String, status: String?, cardID: String?, includesDisabled: Bool, onlyThisMonth: Bool
+
+        var value: CardFilters {
+            var filters = CardFilters()
+            filters.query = query
+            filters.status = status.flatMap(PurchaseStatus.init)
+            filters.cardID = cardID
+            filters.includesDisabled = includesDisabled
+            filters.onlyThisMonth = onlyThisMonth
+            return filters
+        }
     }
     struct Expected: Decodable, Equatable {
         struct Purchase: Decodable, Equatable {
@@ -142,6 +156,22 @@ struct FinancesParity {
             struct Person: Decodable, Equatable { let person: String, open: Int, items: [Item] }
             let open: Int, people: [Person], settled: [Item], known: [String]
         }
+        struct Filtered: Decodable, Equatable {
+            struct Point: Decodable, Equatable {
+                let month: Month, label: String, totalCents: Int, installmentCents: Int
+                let monthlyCents: Int, itemCount: Int, top: String?
+            }
+            struct Impact: Decodable, Equatable {
+                let description: String, detail: String, cents: Int, percentage: Int, isOther: Bool
+            }
+            struct Drop: Decodable, Equatable { let from: Month, to: Month, cents: Int, leaving: [String] }
+            struct Card: Decodable, Equatable { let id: String, cents: Int, itemCount: Int }
+            struct Row: Decodable, Equatable { let month: Month, change: Int, percentage: Int? }
+            let sorts: [String: [String]], monthlyExpenses: [String], timeline: [Point]
+            let impacts: [Impact], rankings: [String: [String]], peak: Month?, nextDrop: Drop?
+            let percentages: [Int], byCard: [Card], rows: [Row]
+        }
+        let filtered: Filtered, exportText: String, schedules: [String], usage: [String: Int]
         let purchases: [Purchase], monthlyExpenses: [Monthly], breakdowns: [Breakdown]
         let lineItems: [Line], invoices: [Invoice], summary: Summary, receivables: Receivables
     }
@@ -160,7 +190,7 @@ struct FinancesParity {
                 monthlyExpenses: input.monthlyExpenses, entries: input.entries,
                 receivables: input.receivables, limits: input.limits)
             let report = data.month(input.month, current: file.current)
-            let actual = Expected(report, data.receivablesSummary, known: data.receivables.knownPeople)
+            let actual = Expected(report, data, filters: input.filters.value)
             let expected = scenario.expected
             #expect(actual.purchases == expected.purchases, "cenário \(index)")
             #expect(actual.monthlyExpenses == expected.monthlyExpenses, "cenário \(index)")
@@ -169,12 +199,24 @@ struct FinancesParity {
             #expect(actual.invoices == expected.invoices, "cenário \(index)")
             #expect(actual.summary == expected.summary, "cenário \(index)")
             #expect(actual.receivables == expected.receivables, "cenário \(index)")
+            #expect(actual.filtered.sorts == expected.filtered.sorts, "cenário \(index)")
+            #expect(actual.filtered.rankings == expected.filtered.rankings, "cenário \(index)")
+            #expect(actual.filtered == expected.filtered, "cenário \(index)")
+            #expect(actual.exportText == expected.exportText, "cenário \(index)")
+            #expect(actual.schedules == expected.schedules, "cenário \(index)")
+            #expect(actual.usage == expected.usage, "cenário \(index)")
         }
     }
 }
 
 extension FinancesParity.Expected {
-    init(_ report: MonthReport, _ owed: ReceivablesSummary, known: [String]) {
+    init(_ report: MonthReport, _ data: Finances, filters: CardFilters) {
+        let owed = data.receivablesSummary
+        let known = data.receivables.knownPeople
+        exportText = MonthExport(report).text
+        schedules = data.cards.map(\.scheduleLabel)
+        usage = data.cardUsage
+        filtered = Filtered(report, filters)
         func item(_ row: ReceivablesSummary.Item) -> Receivables.Item {
             .init(
                 id: row.id, label: row.label, date: row.date, received: row.received, open: row.open,
@@ -215,5 +257,41 @@ extension FinancesParity.Expected {
             open: owed.open,
             people: owed.people.map { .init(person: $0.person, open: $0.open, items: $0.items.map(item)) },
             settled: owed.settled.map(item), known: known)
+    }
+}
+
+extension FinancesParity.Expected.Filtered {
+    init(_ report: MonthReport, _ filters: CardFilters) {
+        let view = FilteredCards(report, filters: filters)
+        let analytics = view.analytics
+        sorts = Dictionary(
+            uniqueKeysWithValues: PurchaseSort.allCases.map {
+                ($0.rawValue, FilteredCards(report, filters: filters, sort: $0).purchases.map(\.id))
+            })
+        monthlyExpenses = view.monthlyExpenses.map(\.id)
+        timeline = analytics.timeline.map {
+            .init(
+                month: $0.month, label: $0.month.shortLabel, totalCents: $0.totalCents,
+                installmentCents: $0.installmentCents, monthlyCents: $0.monthlyCents,
+                itemCount: $0.itemCount, top: $0.top?.description)
+        }
+        impacts = analytics.impacts.map {
+            .init(
+                description: $0.description, detail: $0.detail, cents: $0.cents,
+                percentage: $0.percentage, isOther: $0.isOther)
+        }
+        rankings = Dictionary(
+            uniqueKeysWithValues: CardAnalytics.Ranking.allCases.map {
+                ($0.rawValue, analytics.ranking(by: $0).map(\.id))
+            })
+        peak = analytics.peak?.month
+        nextDrop = analytics.nextDrop.map {
+            .init(from: $0.from, to: $0.to, cents: $0.cents, leaving: $0.leaving)
+        }
+        percentages = [analytics.installmentPercentage, analytics.monthlyPercentage]
+        byCard = view.breakdown.byCard.map { .init(id: $0.id, cents: $0.cents, itemCount: $0.itemCount) }
+        rows = analytics.rows.map {
+            .init(month: $0.point.month, change: $0.change, percentage: $0.changePercentage)
+        }
     }
 }

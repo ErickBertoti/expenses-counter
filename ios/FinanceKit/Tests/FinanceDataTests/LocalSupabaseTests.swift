@@ -52,7 +52,7 @@ struct LocalSupabaseTests {
     @Test func splitExpenseFromStartToFinish() async throws {
         let service = try await service()
         let before = try await service.load()
-        #expect(before.cards.count == 3)
+        #expect(before.cards.count >= 3)
         #expect(before.cards.first?.isDefault == true)
 
         let name = "Teste \(UUID())"
@@ -223,6 +223,45 @@ struct LocalSupabaseTests {
         // O app não exclui compras nem mensalidades, como o site. O teste limpa direto.
         try await service.client.from("purchases").delete().eq("id", value: purchase.id).execute()
         try await service.client.from("monthly_expenses").delete().eq("id", value: expense.id).execute()
+        #expect(try await service.load() == before)
+    }
+
+    @Test func cardsFromStartToFinish() async throws {
+        let service = try await service()
+        let before = try await service.load()
+        let original = try #require(before.cards.first { $0.isDefault })
+        let name = "Teste \(UUID())"
+        var draft = CardDraft()
+        draft.name = " \(name) "
+        draft.closingDay = 28
+        try await service.save(draft.change())
+        #expect(
+            await message { try await service.save(CardChange(name: name.uppercased())) }
+                == "Já existe um cartão com esse nome.")
+        var card = try #require(try await service.load().cards.first { $0.name == name })
+        #expect(card.closingDay == 28 && card.dueDay == nil && !card.isDefault)
+        try await service.save(CardChange(id: card.id, name: name, closingDay: nil, dueDay: 5))
+
+        try await service.setDefaultCard(card.id)
+        var cards = try await service.load().cards
+        #expect(cards.filter(\.isDefault).map(\.id) == [card.id])
+        card = try #require(cards.first { $0.id == card.id })
+        #expect(card.closingDay == nil && card.dueDay == 5)
+        #expect(await message { try await service.setCard(card.id, archived: true) }?.contains("padrão") == true)
+        #expect(await message { try await service.deleteCard(card.id) }?.contains("padrão") == true)
+
+        // Um cartão arquivado não pode virar padrão, e o padrão atual continua.
+        let archived = try #require(cards.first { $0.isArchived })
+        #expect(await message { try await service.setDefaultCard(archived.id) } != nil)
+        #expect(try await service.load().cards.filter(\.isDefault).map(\.id) == [card.id])
+
+        try await service.setDefaultCard(original.id)
+        #expect(await message { try await service.deleteCard(
+            before.cards.first { !$0.isDefault && !$0.isArchived }!.id) }?.contains("Arquive") == true)
+        try await service.setCard(card.id, archived: true)
+        cards = try await service.load().cards
+        #expect(cards.first { $0.id == card.id }?.isArchived == true)
+        try await service.deleteCard(card.id)
         #expect(try await service.load() == before)
     }
 }

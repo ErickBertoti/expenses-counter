@@ -62,15 +62,49 @@ public struct LineItem: Hashable, Identifiable, Sendable {
     public let sourceID: String
     public let description: String
     public let cardID: String
+    public let cardName: String
     public let cents: Int
     /// Vazio nas mensalidades.
     public let installment: Int?
+    public let installmentCount: Int?
+
+    public var isMonthly: Bool { installment == nil }
+    /// "Parcela 2/6" ou "Mensalidade".
+    public var detail: String {
+        if let installment, let installmentCount { "Parcela \(installment)/\(installmentCount)" } else { "Mensalidade" }
+    }
+}
+
+public struct CardTotal: Hashable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public internal(set) var cents: Int
+    public internal(set) var itemCount: Int
+}
+
+extension CardTotal {
+    fileprivate static func sum(_ items: [LineItem]) -> [CardTotal] {
+        var totals: [CardTotal] = []
+        for item in items {
+            if let index = totals.firstIndex(where: { $0.id == item.cardID }) {
+                totals[index].cents += item.cents
+                totals[index].itemCount += 1
+            } else {
+                totals.append(
+                    CardTotal(id: item.cardID, name: item.cardName, cents: item.cents, itemCount: 1))
+            }
+        }
+        return totals.stableSorted { order($1.cents, $0.cents) }
+    }
 }
 
 /// Tudo o que cai em um mês: parcelas e mensalidades.
 public struct MonthBreakdown: Sendable {
     public let month: Month
+    /// Do maior valor para o menor.
     public internal(set) var lineItems: [LineItem] = []
+    /// Do cartão com o maior total para o menor.
+    public internal(set) var byCard: [CardTotal] = []
 
     public var totalCents: Int { lineItems.reduce(0) { $0 + $1.cents } }
     public var installmentCents: Int {
@@ -78,11 +112,13 @@ public struct MonthBreakdown: Sendable {
     }
     public var monthlyCents: Int { totalCents - installmentCents }
 
-    /// Do mês mais recente para o mais antigo. Desativados ficam de fora.
+    /// Do mês mais recente para o mais antigo. Desativados ficam de fora, a menos que peçam.
     public static func build(
-        purchases: [PurchaseProgress], monthlyExpenses: [MonthlyExpense], focus: Month, current: Month
+        purchases: [PurchaseProgress], monthlyExpenses: [MonthlyExpense], cardNames: [String: String],
+        focus: Month, current: Month, includesDisabled: Bool = false
     ) -> [MonthBreakdown] {
-        let purchases = purchases.filter { $0.status != .disabled }
+        let purchases = purchases.filter { includesDisabled || $0.status != .disabled }
+        let monthlyExpenses = monthlyExpenses.filter { includesDisabled || !$0.isDisabled }
         var months: [Month: MonthBreakdown] = [:]
         func add(_ item: LineItem, to month: Month) {
             months[month, default: MonthBreakdown(month: month)].lineItems.append(item)
@@ -95,22 +131,24 @@ public struct MonthBreakdown: Sendable {
                 add(
                     LineItem(
                         id: "\(purchase.id):\(month)", sourceID: purchase.id,
-                        description: purchase.description, cardID: purchase.cardID, cents: cents,
-                        installment: index + 1),
+                        description: purchase.description, cardID: purchase.cardID,
+                        cardName: progress.cardName, cents: cents, installment: index + 1,
+                        installmentCount: purchase.installmentCount),
                     to: month)
             }
         }
 
         // Mensalidades sem fim aparecem por mais um ano, ou até a última parcela.
         let horizon = purchases.map(\.completionMonth).reduce(max(current + 12, focus), max)
-        for expense in monthlyExpenses where !expense.isDisabled {
+        for expense in monthlyExpenses {
             var month = expense.startMonth
             while month <= expense.endMonth ?? horizon {
                 add(
                     LineItem(
                         id: "\(expense.id):\(month)", sourceID: expense.id,
                         description: expense.description, cardID: expense.cardID,
-                        cents: expense.amountCents, installment: nil),
+                        cardName: cardNames[expense.cardID] ?? "Cartão", cents: expense.amountCents,
+                        installment: nil, installmentCount: nil),
                     to: month)
                 month = month + 1
             }
@@ -119,6 +157,7 @@ public struct MonthBreakdown: Sendable {
         return months.values
             .map { breakdown in
                 var breakdown = breakdown
+                breakdown.byCard = CardTotal.sum(breakdown.lineItems)
                 breakdown.lineItems = breakdown.lineItems.stableSorted { left, right in
                     if left.cents != right.cents { return order(right.cents, left.cents) }
                     let byName = left.description.brazilianOrder(right.description)

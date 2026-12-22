@@ -173,3 +173,36 @@ private func checkedNotes(_ text: String) throws(FormError) -> String? {
     guard text.count <= 500 else { throw FormError("Use até 500 caracteres nas observações.") }
     return text.isEmpty ? nil : text
 }
+
+public struct CardChange: Hashable, Sendable {
+    public var id: String?
+    public var name: String
+    public var closingDay: Int?
+    public var dueDay: Int?
+}
+
+/// O formulário de cartão. Mesmas regras de `saveCard`.
+public struct CardDraft: Hashable, Sendable, Identifiable {
+    public let id = UUID()
+    public let cardID: String?
+    public var name: String
+    public var closingDay: Int?
+    public var dueDay: Int?
+
+    public init(_ card: Card? = nil) {
+        cardID = card?.id
+        name = card?.name ?? ""
+        closingDay = card?.closingDay
+        dueDay = card?.dueDay
+    }
+
+    public func change() throws(FormError) -> CardChange {
+        let name = name.trimmed
+        guard !name.isEmpty else { throw FormError("Informe o nome do cartão.") }
+        guard name.count <= 80 else { throw FormError("Use até 80 caracteres no nome.") }
+        for day in [closingDay, dueDay].compactMap({ $0 }) where !(1...31).contains(day) {
+            throw FormError("Use um dia entre 1 e 31.")
+        }
+        return CardChange(id: cardID, name: name, closingDay: closingDay, dueDay: dueDay)
+    }
+}

@@ -37,6 +37,10 @@ public struct Month: Hashable, Comparable, Sendable, Codable, CustomStringConver
 
     /// "Dezembro de 2026"
     public var label: String { "\(name) de \(year)" }
+    /// "dez/26"
+    public var shortLabel: String {
+        name.prefix(3).lowercased() + "/" + String(format: "%02d", year % 100)
+    }
     /// "Dezembro"
     public var name: String { Month.names[number - 1] }
 

@@ -159,27 +159,11 @@ struct ExpensesView: View {
                 Text("Sem gastos do dia a dia neste mês.").foregroundStyle(.mutedInk)
             }
             ForEach(summary.byCategory) { row in
-                VStack(spacing: 6) {
-                    HStack {
-                        Text(row.category.rawValue)
-                        Spacer()
-                        Text(Money.format(row.total)).monospacedDigit()
-                    }
-                    GeometryReader { area in
-                        Capsule().fill(.muted)
-                        Capsule().fill(.chart)
-                            .frame(width: area.size.width * share(of: row.total))
-                    }
-                    .frame(height: 8)
-                    .accessibilityHidden(true)
-                }
-                .accessibilityElement(children: .combine)
+                BarRow(
+                    title: row.category.rawValue, value: Money.format(row.total),
+                    share: Double(row.total) / Double(max(1, summary.spent)))
             }
         }
-    }
-
-    private func share(of total: Int) -> Double {
-        summary.spent > 0 ? min(1, max(0, Double(total) / Double(summary.spent))) : 0
     }
 
     private func movements(_ title: String, _ rows: [MonthSummary.Movement], empty: String) -> some View {

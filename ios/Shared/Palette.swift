@@ -13,6 +13,10 @@ extension ShapeStyle where Self == Color {
     static var line: Color { Color("Line") }
     static var positive: Color { Color("Success") }
     static var chart: Color { Color("Bar") }
+    /// Parcelas e mensalidades lado a lado. No escuro, o laranja e o âmbar do site se confundem
+    /// para quem tem daltonismo, então estes são um pouco mais escuros.
+    static var installments: Color { Color("Installments") }
+    static var monthly: Color { Color("Monthly") }
     static var noticeFill: Color { Color("NoticeFill") }
     static var noticeLine: Color { Color("NoticeLine") }
 }

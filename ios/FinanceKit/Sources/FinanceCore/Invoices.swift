@@ -44,6 +44,15 @@ extension Card {
     }
 }
 
+extension Card {
+    /// "Fecha dia 3 · vence dia 10"
+    public var scheduleLabel: String {
+        let parts = [closingDay.map { "fecha dia \($0)" }, dueDay.map { "vence dia \($0)" }]
+            .compactMap { $0 }.joined(separator: " · ")
+        return parts.prefix(1).uppercased() + parts.dropFirst()
+    }
+}
+
 extension [Card] {
     /// Os cartões ativos, mais o que o registro já usa, se foi arquivado depois.
     public func selectable(including id: String?) -> [Card] {
