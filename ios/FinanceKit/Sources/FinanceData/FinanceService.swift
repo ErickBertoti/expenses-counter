@@ -335,20 +335,27 @@ public final class FinanceService: Sendable {
 
     // MARK: Gestão de cartões
 
-    public func save(_ card: CardChange) async throws {
+    /// Devolve o cartão como ficou no banco.
+    @discardableResult
+    public func save(_ card: CardChange) async throws -> Card {
         let user = try await userID()
-        let values: JSONObject = [
+        var values: JSONObject = [
             "name": .string(card.name), "closing_day": card.closingDay.map(AnyJSON.integer) ?? .null,
             "due_day": card.dueDay.map(AnyJSON.integer) ?? .null,
         ]
+        if card.id == nil { values["user_id"] = .string(user) }
+        var saved: [Card] = []
         try await changeCard {
-            if let id = card.id {
-                try await changed(
-                    client.from("cards").update(values).eq("id", value: id).eq("user_id", value: user))
-            } else {
-                try await insert("cards", user, values)
-            }
+            let query =
+                if let id = card.id {
+                    try client.from("cards").update(values).eq("id", value: id).eq("user_id", value: user)
+                } else {
+                    try client.from("cards").insert(values)
+                }
+            saved = try await query.select().execute().value
+            return !saved.isEmpty
         }
+        return saved[0]
     }
 
     public func setDefaultCard(_ id: String) async throws {

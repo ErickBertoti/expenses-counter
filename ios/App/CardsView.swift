@@ -36,9 +36,9 @@ struct CardsView: View {
         if filters.isActive { activeFilters }
         if let problem { Text(problem).foregroundStyle(.danger) }
         switch section {
-        case .purchases: purchases(view.purchases)
+        case .purchases: purchases(view)
         case .summary: SummaryView(view: view, report: report)
-        case .monthly: monthlyExpenses(view.monthlyExpenses)
+        case .monthly: monthlyExpenses(view)
         }
     }
 
@@ -145,11 +145,29 @@ struct CardsView: View {
         ].compactMap { $0 }
     }
 
-    @ViewBuilder private func purchases(_ rows: [PurchaseProgress]) -> some View {
+    private func listTotal(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.mutedInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func purchases(_ view: FilteredCards) -> some View {
+        let rows = view.purchases
         if rows.isEmpty {
             ContentUnavailableView(
                 "Nenhuma compra encontrada", systemImage: "creditcard",
                 description: Text("Ajuste os filtros ou cadastre uma compra."))
+        }
+        if !rows.isEmpty {
+            listTotal(
+                [
+                    view.remainingCents > 0
+                        ? "Falta \(Money.format(view.remainingCents))" : "Nada a pagar nestas compras",
+                    view.activePurchaseCount == 0
+                        ? nil
+                        : "\(view.activePurchaseCount) \(view.activePurchaseCount == 1 ? "compra" : "compras") em andamento",
+                ].compactMap { $0 }.joined(separator: " · "))
         }
         ForEach(rows) { row in
             PurchasePanel(row: row, month: report.month) {
@@ -160,11 +178,22 @@ struct CardsView: View {
         }
     }
 
-    @ViewBuilder private func monthlyExpenses(_ rows: [MonthlyExpense]) -> some View {
+    @ViewBuilder private func monthlyExpenses(_ view: FilteredCards) -> some View {
+        let rows = view.monthlyExpenses
+        let count = view.activeMonthlyExpenseCount
         if rows.isEmpty {
             ContentUnavailableView(
                 "Nenhuma mensalidade encontrada", systemImage: "calendar",
                 description: Text("Cadastre academia, assinatura ou outro custo que se repete."))
+        }
+        let disabled = rows.count - count
+        if !rows.isEmpty {
+            // Como no site, a que já terminou conta. Só as desativadas ficam à parte.
+            listTotal(
+                [
+                    count == 0 ? nil : count == 1 ? "1 mensalidade" : "\(count) mensalidades",
+                    disabled == 0 ? nil : disabled == 1 ? "1 desativada" : "\(disabled) desativadas",
+                ].compactMap { $0 }.joined(separator: " · "))
         }
         ForEach(rows) { expense in
             Panel {
@@ -203,6 +232,8 @@ private struct PurchasePanel: View {
     let month: Month
     let edit: () -> Void
     let toggle: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var showsDetails = false
 
     var body: some View {
         let purchase = row.purchase
@@ -230,9 +261,30 @@ private struct PurchasePanel: View {
             .font(.caption)
             .foregroundStyle(.mutedInk)
             if let notes = purchase.notes { Text(notes).font(.subheadline) }
-            RecordActions(isDisabled: purchase.isDisabled, edit: edit, toggle: toggle)
+            AdaptiveRow {
+                RecordActions(isDisabled: purchase.isDisabled, edit: edit, toggle: toggle)
+                Spacer()
+                DetailsButton(label: "Detalhes de \(purchase.description)", isOpen: $showsDetails)
+            }
+            if showsDetails {
+                Rectangle().fill(.line).frame(height: 1)
+                detail("Valor total", Money.format(purchase.totalCents))
+                detail("Data da compra", CivilDate.label(purchase.purchaseDate))
+                detail("1ª parcela", purchase.firstMonth.label)
+            }
         }
         .opacity(purchase.isDisabled ? 0.7 : 1)
+    }
+
+    private func detail(_ label: String, _ value: String) -> some View {
+        AdaptiveRow {
+            Text(label).foregroundStyle(.mutedInk)
+            // Empilhados, o valor fica logo abaixo do seu nome.
+            if !size.isAccessibilitySize { Spacer() }
+            Text(value).monospacedDigit()
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 
     private var status: (text: String, color: Color) {

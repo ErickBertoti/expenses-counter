@@ -136,6 +136,8 @@ struct MonthField: View {
                     Text(option.name).tag(option)
                 }
             }
+            // Sem isto, "Dezembro" quebra em duas linhas.
+            .fixedSize()
             Picker("Ano", selection: $month) {
                 let current = Clock.month()
                 let years = min(current.year - 10, month.year)...max(current.year + 10, month.year)
@@ -156,14 +158,34 @@ struct CardField: View {
     let cards: [Card]
     let selection: String
     let select: (String) -> Void
+    /// Recebe o cartão criado sem sair do formulário.
+    let add: (Card) -> Void
+
+    private static let newCard = "novo"
+    @State private var createsCard = false
+    /// Aparecem na lista antes de os dados serem buscados de novo.
+    @State private var created: [Card] = []
 
     var body: some View {
-        Picker("Cartão", selection: Binding(get: { selection }, set: { select($0) })) {
-            ForEach(cards) { card in
+        let known = Set(cards.map(\.id))
+        let selection = Binding(
+            get: { selection },
+            set: { if $0 == Self.newCard { createsCard = true } else { select($0) } })
+        Picker("Cartão", selection: selection) {
+            ForEach(cards + created.filter { !known.contains($0.id) }) { card in
                 Text(card.isArchived ? "\(card.name) (arquivado)" : card.name).tag(card.id)
             }
+            Section { Label("Novo cartão…", systemImage: "plus").tag(Self.newCard) }
         }
         .tint(.mutedInk)
+        .sheet(isPresented: $createsCard) {
+            CardEditor(draft: CardDraft()) { card in
+                created.append(card)
+                add(card)
+            }
+            .tint(.brand)
+            .foregroundStyle(.ink)
+        }
     }
 }
 

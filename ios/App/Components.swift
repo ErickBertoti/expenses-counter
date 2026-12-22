@@ -101,15 +101,42 @@ struct PanelButton: View {
 
 struct MonthSwitcher: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var choosesMonth = false
 
     var body: some View {
         HStack {
             step("Mês anterior", image: "chevron.left", by: -1)
             Spacer()
-            Text(model.month.label)
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .contentTransition(.numericText())
+            Button {
+                choosesMonth = true
+            } label: {
+                Text(model.month.label)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .contentTransition(.numericText())
+                    // Por cima, para o nome continuar no centro.
+                    .overlay(alignment: .trailing) {
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.mutedInk)
+                            // Com letras maiores, não há espaço até a seta ao lado.
+                            .opacity(size <= .accessibility2 ? 1 : 0)
+                            .alignmentGuide(.trailing) { $0[.leading] - 6 }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(.rect.inset(by: -10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(model.month.label)
+            .accessibilityHint("Escolhe outro mês")
+            .popover(isPresented: $choosesMonth) {
+                MonthGrid(selection: model.month, current: model.current) {
+                    model.month = $0
+                    choosesMonth = false
+                }
+                .presentationCompactAdaptation(size.isAccessibilitySize ? .sheet : .popover)
+            }
             Spacer()
             step("Próximo mês", image: "chevron.right", by: 1)
         }
@@ -126,6 +153,107 @@ struct MonthSwitcher: View {
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.line) }
         }
         .accessibilityLabel(label)
+    }
+}
+
+/// Um ano por vez, para ir direto a qualquer mês.
+private struct MonthGrid: View {
+    let selection: Month
+    let current: Month
+    let select: (Month) -> Void
+    /// O mês escolhido, no ano que está à mostra.
+    @State private var shown: Month
+
+    init(selection: Month, current: Month, select: @escaping (Month) -> Void) {
+        self.selection = selection
+        self.current = current
+        self.select = select
+        _shown = State(initialValue: selection)
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                step("Ano anterior", image: "chevron.left", by: -1)
+                Spacer()
+                Text(String(shown.year)).font(.headline).monospacedDigit()
+                Spacer()
+                step("Próximo ano", image: "chevron.right", by: 1)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(spacing: 8), count: 3), spacing: 8) {
+                ForEach(1...12, id: \.self) { number in
+                    option(shown + (number - shown.number))
+                }
+            }
+            if selection != current {
+                Button("Voltar para o mês atual") { select(current) }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.brand)
+                    .frame(minHeight: 32)
+            }
+        }
+        .padding(16)
+        .frame(minWidth: 280)
+        .foregroundStyle(.ink)
+        .presentationBackground(.panel)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func option(_ month: Month) -> some View {
+        Button {
+            select(month)
+        } label: {
+            Text(month.name.prefix(3))
+                .fontWeight(month == selection ? .semibold : .regular)
+                .foregroundStyle(month == selection ? .onBrand : .ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(month == selection ? .brand : .muted, in: .rect(cornerRadius: 10))
+                .overlay {
+                    if month == current && month != selection {
+                        RoundedRectangle(cornerRadius: 10).strokeBorder(.brand, lineWidth: 1.5)
+                    }
+                }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(month == current ? "\(month.label), mês atual" : month.label)
+        .accessibilityAddTraits(month == selection ? .isSelected : [])
+    }
+
+    private func step(_ label: String, image: String, by years: Int) -> some View {
+        Button {
+            shown = shown + 12 * years
+        } label: {
+            Image(systemName: image).frame(width: 44, height: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Abre e fecha o que fica escondido até alguém querer ver.
+struct DetailsButton: View {
+    /// Para o VoiceOver, por exemplo "Detalhes de Notebook".
+    let label: String
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy) { isOpen.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Text("Detalhes")
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.mutedInk)
+            .contentShape(.rect.inset(by: -12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(isOpen ? "Aberto" : "Fechado")
     }
 }
 

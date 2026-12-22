@@ -218,7 +218,11 @@ struct PurchaseEditor: View {
                 CardField(
                     cards: (model.data?.cards ?? []).selectable(including: original.cardID),
                     selection: draft.cardID
-                ) { draft.setCard($0) }
+                ) {
+                    draft.setCard($0)
+                } add: {
+                    draft.add($0)
+                }
             }
             Section {
                 DayField(title: "Data da compra", day: draft.purchaseDate) { draft.setPurchaseDate($0) }
@@ -291,7 +295,11 @@ struct MonthlyExpenseEditor: View {
                 CardField(
                     cards: (model.data?.cards ?? []).selectable(including: original.cardID),
                     selection: draft.cardID
-                ) { draft.cardID = $0 }
+                ) {
+                    draft.cardID = $0
+                } add: {
+                    draft.cardID = $0.id
+                }
             }
             Section {
                 MonthField(title: "Mês inicial", month: $draft.startMonth)
