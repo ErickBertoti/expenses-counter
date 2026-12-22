@@ -28,6 +28,7 @@ struct RootView: View {
                 case .monthlyExpense(let draft): MonthlyExpenseEditor(draft: draft)
                 case .debt(let draft): DebtEditor(draft: draft)
                 case .card(let draft): CardEditor(draft: draft)
+                case .salary(let draft): SalaryEditor(draft: draft)
                 case .shopping: ShoppingView()
                 }
             }

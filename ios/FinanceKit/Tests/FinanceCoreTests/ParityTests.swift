@@ -110,7 +110,7 @@ struct FinancesParity {
     struct Input: Decodable {
         let month: Month, cards: [Card], purchases: [Purchase], monthlyExpenses: [MonthlyExpense]
         let entries: [Entry], receivables: [Receivable], limits: [SpendingLimit]
-        let filters: Filters
+        let salary: Salary?, filters: Filters
     }
     struct Filters: Decodable {
         let query: String, status: String?, cardID: String?, includesDisabled: Bool, onlyThisMonth: Bool
@@ -145,7 +145,8 @@ struct FinancesParity {
             struct Movement: Decodable, Equatable { let id: String, own: Int }
             struct Total: Decodable, Equatable { let category: FinanceCore.Category, total: Int }
             let estimated: Int?, last: String?, gaps: [Gap], unknownOut: Int, bills: [Bill]
-            let outstanding: Int, carried: [Carried], afterBills: Int?, balances: [String]
+            let outstanding: Int, carried: [Carried], paydays: [String], afterBills: Int?
+            let balances: [String]
             let movements: [Movement], byCategory: [Total], spent: Int, free: Int?, limit: Int?
         }
         struct Receivables: Decodable, Equatable {
@@ -188,7 +189,7 @@ struct FinancesParity {
             let data = Finances(
                 cards: input.cards, purchases: input.purchases,
                 monthlyExpenses: input.monthlyExpenses, entries: input.entries,
-                receivables: input.receivables, limits: input.limits)
+                receivables: input.receivables, limits: input.limits, salary: input.salary)
             let report = data.month(input.month, current: file.current)
             let actual = Expected(report, data, filters: input.filters.value)
             let expected = scenario.expected
@@ -249,7 +250,7 @@ extension FinancesParity.Expected {
             bills: summary.bills.map { .init(cardID: $0.id, paid: $0.paid, open: $0.open) },
             outstanding: summary.outstanding,
             carried: summary.carried.map { .init(month: $0.month, open: $0.open) },
-            afterBills: summary.afterBills, balances: summary.balances.map(\.id),
+            paydays: summary.paydays, afterBills: summary.afterBills, balances: summary.balances.map(\.id),
             movements: summary.movements.map { .init(id: $0.id, own: $0.own) },
             byCategory: summary.byCategory.map { .init(category: $0.category, total: $0.total) },
             spent: summary.spent, free: summary.free, limit: summary.limit)

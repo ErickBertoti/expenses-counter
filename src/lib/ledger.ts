@@ -1,4 +1,6 @@
+import { getCardDueDate as dayInMonth } from "./cards"
 import {
+  addMonthsToMonthKey,
   APP_TIME_ZONE,
   getCurrentDateValue,
   parseCurrencyInputToCents,
@@ -30,6 +32,9 @@ export type Entry = {
   /** Set on an income that is someone paying back what they owe. */
   receivable_id: string | null
 }
+
+/** What lands in the account every month, on `day` or on the month's last day. */
+export type Salary = { amount_cents: number; day: number }
 
 export function parseBalance(raw: string) {
   const value = raw.trim().replace(/^R\$\s*/i, "")
@@ -113,6 +118,37 @@ function totalOpen(bills: { open: number }[]) {
   return bills.reduce((sum, bill) => sum + bill.open, 0)
 }
 
+const DAY = 86400000
+
+/**
+ * The paydays up to `month` whose salary is not in the estimated balance yet. A balance
+ * reported on the payday or later already has it, and so does one with a "Salário"
+ * income recorded up to 5 days away, because weekends and holidays move the payment.
+ */
+function pendingPaydays(
+  ordered: Entry[],
+  last: Entry | null,
+  month: string,
+  salary: Salary | null
+) {
+  const paydays: string[] = []
+  if (!last || !salary) return paydays
+  const reported = last.occurred_at.slice(0, 10)
+  const received = ordered
+    .filter((e) => e.kind === "income" && e.category === "Salário")
+    .map((e) => Date.parse(e.occurred_at.slice(0, 10)))
+  for (let m = reported.slice(0, 7); m <= month; m = addMonthsToMonthKey(m, 1)) {
+    const payday = dayInMonth(m, salary.day)
+    if (
+      payday &&
+      payday > reported &&
+      !received.some((time) => Math.abs(time - Date.parse(payday)) <= 5 * DAY)
+    )
+      paydays.push(payday)
+  }
+  return paydays
+}
+
 /**
  * `earlier` holds the invoices of the months before `month`. Bills from before the
  * first reported balance are ignored: nothing was tracked then, so having no payment
@@ -125,7 +161,8 @@ export function summarize(
   limit: number | null,
   invoices: CardInvoiceSummary[],
   earlier: { month: string; invoices: CardInvoiceSummary[] }[] = [],
-  shared: Map<string, number> = new Map()
+  shared: Map<string, number> = new Map(),
+  salary: Salary | null = null
 ) {
   const { estimated, last, intervals, ordered } = reconcile(entries)
   const movements = ordered
@@ -157,6 +194,7 @@ export function summarize(
     }))
     .filter((row) => row.open)
     .sort((a, b) => a.month.localeCompare(b.month))
+  const paydays = pendingPaydays(ordered, last, month, salary)
   const gaps = intervals.filter((i) => i.difference && i.to.occurred_at.startsWith(month))
   const unknownOut = gaps.reduce((sum, g) => sum - Math.min(0, g.difference), 0)
   return {
@@ -167,8 +205,15 @@ export function summarize(
     bills,
     outstanding,
     carried,
+    salary,
+    paydays,
     afterBills:
-      estimated === null ? null : estimated - outstanding - totalOpen(carried),
+      estimated === null
+        ? null
+        : estimated +
+          paydays.length * (salary?.amount_cents ?? 0) -
+          outstanding -
+          totalOpen(carried),
     balances: ordered.filter((e) => e.kind === "balance").reverse(),
     movements,
     byCategory,

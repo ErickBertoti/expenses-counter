@@ -111,6 +111,34 @@ public struct Entry: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// O que cai na conta todo mês, no dia `day` ou no último dia do mês.
+public struct Salary: Codable, Hashable, Sendable {
+    public var amountCents: Int
+    public var day: Int
+
+    public init(amountCents: Int, day: Int) {
+        self.amountCents = amountCents
+        self.day = day
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case day
+        case amountCents = "amount_cents"
+    }
+
+    /// Os pagamentos até `month` que ainda não estão no saldo estimado. Um saldo informado no
+    /// dia do pagamento ou depois já tem o salário. Uma entrada "Salário" a até 5 dias dele
+    /// também, porque fins de semana e feriados mudam a data.
+    func pendingPaydays(since last: Entry?, through month: Month, entries: [Entry]) -> [String] {
+        guard let last, let start = Month(last.day), start <= month else { return [] }
+        let received = entries.filter { $0.kind == .income && $0.category == .salary }.map(\.day)
+        return (0...(month - start)).map { (start + $0).date(day: day) }.filter { payday in
+            payday > last.day
+                && !received.contains { abs(CivilDate.days(from: $0, to: payday)) <= 5 }
+        }
+    }
+}
+
 public struct SpendingLimit: Codable, Hashable, Sendable {
     public var month: Month
     public var amountCents: Int

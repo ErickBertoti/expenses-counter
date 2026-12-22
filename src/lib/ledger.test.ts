@@ -221,4 +221,37 @@ describe("card bills", () => {
     // Seen from December itself, only December counts.
     expect(summarize([start], month, null, invoices, earlier).afterBills).toBe(85000)
   })
+  it("adds the salary until the balance has it", () => {
+    const view = (rows: Entry[], seen = month, day = 30) =>
+      summarize(rows, seen, null, invoices, [{ month, invoices }], undefined, {
+        amount_cents: 450000,
+        day,
+      })
+    const paid = (time: string, category: Entry["category"] = "Salário") => ({
+      ...entry("income", 450000, time),
+      category,
+    })
+    // 1000 + 4500 - 150 de fatura. A despesa do dia a dia só sai do saldo.
+    expect(view([start])).toMatchObject({ paydays: ["2026-12-30"], afterBills: 535000 })
+    expect(view([start, market]).afterBills).toBe(527000)
+    // Each later month brings its own salary and bills.
+    expect(view([start], "2027-01")).toMatchObject({
+      paydays: ["2026-12-30", "2027-01-30"],
+      afterBills: 970000,
+    })
+    // Recorded as income, even if it came early, or already in a newer balance.
+    for (const time of ["12-28T09:00", "12-30T09:00"])
+      expect(view([start, paid(time)])).toMatchObject({ paydays: [], afterBills: 535000 })
+    expect(view([start, entry("balance", 550000, "12-30T10:00")])).toMatchObject({
+      paydays: [],
+      afterBills: 535000,
+    })
+    // Other money coming in is not this salary, nor is a 13th paid on the 18th.
+    expect(view([start, paid("12-30T09:00", "Outros")]).paydays).toHaveLength(1)
+    expect(view([start, paid("12-18T09:00")]).paydays).toHaveLength(1)
+    // Short months pay on their last day. Without a balance there is no forecast.
+    expect(view([start], "2027-02").paydays.at(-1)).toBe("2027-02-28")
+    expect(view([])).toMatchObject({ paydays: [], afterBills: null })
+    expect(view([start], "2026-11").paydays).toEqual([])
+  })
 })

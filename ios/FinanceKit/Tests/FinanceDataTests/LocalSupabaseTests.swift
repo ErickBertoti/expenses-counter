@@ -169,6 +169,13 @@ struct LocalSupabaseTests {
         try await service.apply(.removeLimit(month: month))
         #expect(try await service.load().limit(for: month) == before.limit(for: month))
 
+        let salary = Salary(amountCents: 450_000, day: 30)
+        try await service.apply(.salary(salary))
+        #expect(try await service.load().salary == salary)
+        try await service.apply(.removeSalary)
+        #expect(try await service.load().salary == nil)
+        if let original = before.salary { try await service.apply(.salary(original)) }
+
         let name = "Teste \(UUID())"
         try await service.apply(.debt(id: nil, person: "Eva", cents: 100, description: name, since: "2026-01-02"))
         data = try await service.load()

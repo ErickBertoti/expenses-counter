@@ -2,7 +2,7 @@ import Foundation
 
 /// Valores em centavos, com as mesmas regras de `src/lib/purchases.ts`.
 public enum Money {
-    static let maxCents = 2_147_483_647
+    public static let maxCents = 2_147_483_647
 
     /// Lê um valor digitado. Aceita vírgula ou ponto e recusa o que for ambíguo.
     public static func parse(_ raw: String) -> Int? {

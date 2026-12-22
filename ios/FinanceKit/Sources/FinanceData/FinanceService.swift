@@ -73,9 +73,12 @@ public final class FinanceService: Sendable {
         async let receivables: [Receivable] = pages("receivables", user, by: [])
         async let limits: [SpendingLimit] = client.from("spending_limits")
             .select("month,amount_cents").eq("user_id", value: user).order("month").execute().value
+        // Busca de novo, porque o salário pode ter mudado no site.
+        async let account = client.auth.user()
         return try await Finances(
             cards: cards, purchases: purchases, monthlyExpenses: monthly, entries: entries,
-            receivables: receivables, limits: limits)
+            receivables: receivables, limits: limits,
+            salary: Salary(metadata: account.userMetadata))
     }
 
     /// Lê além do limite de linhas por consulta. A ordem termina no id para nenhuma se perder.
@@ -183,6 +186,13 @@ public final class FinanceService: Sendable {
                 client.from("spending_limits").delete()
                     .eq("user_id", value: user).eq("month", value: month.firstDay))
 
+        case .salary(let salary):
+            return try await saveSalary(
+                ["amount_cents": .integer(salary.amountCents), "day": .integer(salary.day)])
+
+        case .removeSalary:
+            return try await saveSalary(.null)
+
         case .debt(let id, let person, let cents, let description, let since):
             let values: JSONObject = [
                 "person": .string(person), "amount_cents": .integer(cents),
@@ -196,6 +206,16 @@ public final class FinanceService: Sendable {
         case .deleteDebt(let id):
             return try await changed(
                 client.from("receivables").delete().eq("user_id", value: user).eq("id", value: id))
+        }
+    }
+
+    /// O salário fica nos dados da própria conta, então não precisa de tabela.
+    private func saveSalary(_ salary: AnyJSON) async throws -> Bool {
+        do {
+            _ = try await client.auth.update(user: UserAttributes(data: ["salary": salary]))
+            return true
+        } catch is AuthError {
+            return false
         }
     }
 
@@ -404,6 +424,17 @@ public final class FinanceService: Sendable {
     private func changed(_ query: PostgrestFilterBuilder) async throws -> Bool {
         let rows: [Owner] = try await query.select("user_id").execute().value
         return !rows.isEmpty
+    }
+}
+
+extension Salary {
+    /// Um valor que não faz sentido conta como salário não informado.
+    fileprivate init?(metadata: JSONObject) {
+        guard let salary = metadata["salary"]?.objectValue,
+            let cents = salary["amount_cents"]?.intValue, (1...Money.maxCents).contains(cents),
+            let day = salary["day"]?.intValue, (1...31).contains(day)
+        else { return nil }
+        self.init(amountCents: cents, day: day)
     }
 }
 

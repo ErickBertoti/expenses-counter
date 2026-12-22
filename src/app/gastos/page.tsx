@@ -12,6 +12,7 @@ import {
   isValidMonthKey,
 } from "@/lib/purchases"
 import { sharedByEntry } from "@/lib/receivables"
+import { readSalary } from "@/lib/salary"
 import { createClient } from "@/lib/server"
 import { Expenses } from "./expenses"
 
@@ -69,7 +70,8 @@ export default async function ExpensesPage({
         month: row.month,
         invoices: buildCardInvoiceSummaries({ breakdown: row, cards, purchases }),
       })),
-    sharedByEntry(receivables)
+    sharedByEntry(receivables),
+    readSalary(user.user_metadata)
   )
   return (
     <main className="mx-auto w-full max-w-6xl p-4 pb-24 sm:p-6 lg:p-8">

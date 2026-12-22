@@ -251,7 +251,30 @@ function createScenario(seed: number) {
     includesDisabled: chance(0.3),
     onlyThisMonth: chance(0.4),
   }
-  return { month, cards, purchases, monthlyExpenses, entries, receivables, limits, filters }
+  const salary = chance(0.7)
+    ? { amount_cents: int(100000, 900000), day: pick([5, 20, 25, 30, 31]) }
+    : null
+  if (salary && chance(0.5))
+    entries.push({
+      ...base,
+      id: id("salary", entries.length),
+      kind: "income",
+      occurred_at: day(-int(0, 30)) + "T09:00:00",
+      amount_cents: salary.amount_cents,
+      description: "Salário",
+      category: "Salário",
+    })
+  return {
+    month,
+    cards,
+    purchases,
+    monthlyExpenses,
+    entries,
+    receivables,
+    limits,
+    salary,
+    filters,
+  }
 }
 
 const sorts: Record<string, [PurchaseSortKey, SortDirection] | null> = {
@@ -295,7 +318,8 @@ function calculate(input: ReturnType<typeof createScenario>) {
         month: row.month,
         invoices: buildCardInvoiceSummaries({ breakdown: row, cards, purchases }),
       })),
-    sharedByEntry(receivables)
+    sharedByEntry(receivables),
+    input.salary
   )
   const owed = summarizeReceivables(receivables, entries, input.purchases)
 
@@ -387,6 +411,7 @@ function calculate(input: ReturnType<typeof createScenario>) {
       })),
       outstanding: summary.outstanding,
       carried: summary.carried,
+      paydays: summary.paydays,
       afterBills: summary.afterBills,
       balances: summary.balances.map((entry) => entry.id),
       movements: summary.movements.map((entry) => ({ id: entry.id, own: entry.own })),

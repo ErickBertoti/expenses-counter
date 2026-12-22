@@ -15,6 +15,7 @@ final class AppModel {
         case monthlyExpense(MonthlyExpenseDraft)
         case debt(DebtDraft)
         case card(CardDraft)
+        case salary(SalaryDraft)
         case shopping
 
         var id: AnyHashable {
@@ -24,6 +25,7 @@ final class AppModel {
             case .monthlyExpense(let draft): draft.id
             case .debt(let draft): draft.id
             case .card(let draft): draft.id
+            case .salary(let draft): draft.id
             case .shopping: "compras"
             }
         }

@@ -239,11 +239,34 @@ export function Expenses({
           )}
         </Card>
         <Card className={panel}>
-          <h2 className="flex min-h-7 items-center font-medium">Após as contas do mês</h2>
+          <div className={row}>
+            <h2 className="font-medium">Após as contas do mês</h2>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setDraft({
+                  kind: "salary",
+                  month,
+                  amount: s.salary?.amount_cents,
+                  payday: s.salary?.day,
+                })
+              }
+            >
+              Salário
+            </Button>
+          </div>
           <p className={metric}>{value(s.afterBills)}</p>
           <p className={muted}>
             {money(s.outstanding)} em aberto · {formatMonthLabel(month)}
           </p>
+          {s.salary && s.paydays.length > 0 && (
+            <p className="text-sm">
+              {s.paydays.length === 1
+                ? `Inclui ${money(s.salary.amount_cents)} do salário de ${formatDateLabel(s.paydays[0])}`
+                : `Inclui ${s.paydays.length} salários de ${money(s.salary.amount_cents)}, até ${formatDateLabel(s.paydays.at(-1)!)}`}
+            </p>
+          )}
           {s.carried.map((row) => (
             <p key={row.month} className="text-sm">
               Mais {money(row.open)} em aberto de{" "}

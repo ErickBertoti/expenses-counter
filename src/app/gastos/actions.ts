@@ -34,6 +34,12 @@ const schema = z.discriminatedUnion("kind", [
     month,
     amount_cents: z.string().transform(parseCurrencyInputToCents).pipe(z.number()),
   }),
+  z.object({ kind: z.literal("removeSalary") }),
+  z.object({
+    kind: z.literal("salary"),
+    amount_cents: amount,
+    day: z.coerce.number().int().min(1).max(31),
+  }),
   z.object({
     ...common,
     kind: z.literal("balance"),
@@ -155,11 +161,21 @@ export async function changeAccount(input: unknown) {
       data: { user },
     } = await client.auth.getUser()
     if (!user) return "Sua sessão expirou. Entre novamente."
+    if (record.kind === "salary" || record.kind === "removeSalary") {
+      const salary =
+        record.kind === "salary"
+          ? { amount_cents: record.amount_cents, day: record.day }
+          : null
+      const { error } = await client.auth.updateUser({ data: { salary } })
+      if (error) return failed
+      revalidateFinances()
+      return null
+    }
     const entries = client.from("account_entries")
     const limits = client.from("spending_limits")
     const debts = client.from("receivables")
     const user_id = user.id
-    function mutation() {
+    const mutation = () => {
       if (record.kind === "removeLimit")
         return limits.delete().eq("user_id", user_id).eq("month", record.month)
       if (record.kind === "limit")
@@ -206,7 +222,7 @@ export async function changeAccount(input: unknown) {
         .eq("user_id", user_id)
         .eq("kind", values.kind)
     }
-    async function save() {
+    const save = async () => {
       if (record.kind === "expense" || record.kind === "income")
         // One transaction, so an expense is never saved without its split.
         return client.rpc("save_entry", {
