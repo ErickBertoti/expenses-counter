@@ -77,11 +77,18 @@ struct ExpensesView: View {
 
     private var afterBills: some View {
         Panel {
-            Text("Após as contas do mês").font(.headline)
+            AdaptiveRow {
+                Text("Após as contas do mês").font(.headline)
+                Spacer()
+                PanelButton(title: "Salário") {
+                    model.sheet = .salary(SalaryDraft(summary.salary))
+                }
+            }
             Metric(cents: summary.afterBills)
             Text("\(Money.format(summary.outstanding)) em aberto · \(report.month.label)")
                 .font(.subheadline)
                 .foregroundStyle(.mutedInk)
+            if let salaryText { Text(salaryText).font(.subheadline) }
             ForEach(summary.carried) { row in
                 Button {
                     model.month = row.month
@@ -93,6 +100,15 @@ struct ExpensesView: View {
                 .accessibilityHint("Abre \(row.month.label)")
             }
         }
+    }
+
+    private var salaryText: String? {
+        guard let salary = summary.salary, let last = summary.paydays.last else { return nil }
+        let amount = Money.format(salary.amountCents)
+        let day = CivilDate.label(last)
+        return summary.paydays.count == 1
+            ? "Inclui \(amount) do salário de \(day)"
+            : "Inclui \(summary.paydays.count) salários de \(amount), até \(day)"
     }
 
     private var gaps: some View {

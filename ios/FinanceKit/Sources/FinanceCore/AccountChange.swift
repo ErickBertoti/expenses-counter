@@ -24,6 +24,8 @@ public enum AccountChange: Hashable, Sendable {
     case deleteEntry(id: String)
     case limit(month: Month, cents: Int)
     case removeLimit(month: Month)
+    case salary(Salary)
+    case removeSalary
     case debt(id: String?, person: String, cents: Int, description: String, since: String)
     case deleteDebt(id: String)
 }
@@ -180,6 +182,27 @@ public struct EntryDraft: Hashable, Sendable, Identifiable {
 
     public var deletion: AccountChange {
         entry.map { .deleteEntry(id: $0.id) } ?? .removeLimit(month: month)
+    }
+}
+
+/// O salário que entra na previsão "Após as contas".
+public struct SalaryDraft: Hashable, Sendable, Identifiable {
+    public let id = UUID()
+    public let isEditing: Bool
+    public var amount: String
+    public var day: Int
+
+    public init(_ salary: Salary? = nil) {
+        isEditing = salary != nil
+        amount = salary.map { Money.input($0.amountCents) } ?? ""
+        day = salary?.day ?? 30
+    }
+
+    public func change() throws(FormError) -> AccountChange {
+        guard let cents = Money.parse(amount), cents > 0 else {
+            throw FormError("Informe um valor maior que zero.")
+        }
+        return .salary(Salary(amountCents: cents, day: day))
     }
 }
 

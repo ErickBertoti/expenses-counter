@@ -85,6 +85,9 @@ public struct MonthSummary: Sendable {
     public let outstanding: Int
     /// Contas em aberto de meses anteriores, desde o primeiro saldo informado.
     public let carried: [Carried]
+    public let salary: Salary?
+    /// Os dias de pagamento cujo salário entra em `afterBills`.
+    public let paydays: [String]
     public let afterBills: Int?
     public let balances: [Entry]
     public let movements: [Movement]
@@ -95,7 +98,7 @@ public struct MonthSummary: Sendable {
 
     public init(
         entries: [Entry], month: Month, limit: Int?, invoices: [Invoice],
-        earlier: [(month: Month, invoices: [Invoice])], shared: [String: Int]
+        earlier: [(month: Month, invoices: [Invoice])], shared: [String: Int], salary: Salary?
     ) {
         let reconciliation = Reconciliation(entries)
         self.month = month
@@ -136,7 +139,11 @@ public struct MonthSummary: Sendable {
             .filter { $0.open != 0 }
             .sorted { $0.month < $1.month }
         let pending = outstanding + carried.reduce(0) { $0 + $1.open }
-        afterBills = estimated.map { $0 - pending }
+        self.salary = salary
+        paydays =
+            salary?.pendingPaydays(since: last, through: month, entries: reconciliation.ordered) ?? []
+        let expected = paydays.count * (salary?.amountCents ?? 0)
+        afterBills = estimated.map { $0 + expected - pending }
 
         gaps = reconciliation.intervals.filter {
             $0.difference != 0 && $0.to.occurredAt.hasPrefix(prefix)

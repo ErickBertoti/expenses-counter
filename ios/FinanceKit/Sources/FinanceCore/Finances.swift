@@ -8,10 +8,12 @@ public struct Finances: Codable, Sendable, Equatable {
     public var entries: [Entry]
     public var receivables: [Receivable]
     public var limits: [SpendingLimit]
+    public var salary: Salary?
 
     public init(
         cards: [Card] = [], purchases: [Purchase] = [], monthlyExpenses: [MonthlyExpense] = [],
-        entries: [Entry] = [], receivables: [Receivable] = [], limits: [SpendingLimit] = []
+        entries: [Entry] = [], receivables: [Receivable] = [], limits: [SpendingLimit] = [],
+        salary: Salary? = nil
     ) {
         self.cards = cards
         self.purchases = purchases
@@ -19,6 +21,7 @@ public struct Finances: Codable, Sendable, Equatable {
         self.entries = entries
         self.receivables = receivables
         self.limits = limits
+        self.salary = salary
     }
 
     public func month(_ month: Month, current: Month) -> MonthReport {
@@ -71,7 +74,7 @@ public struct MonthReport: Sendable {
             earlier: breakdowns.filter { $0.month < month }.map {
                 ($0.month, Invoice.build(breakdown: $0, cards: data.cards, purchases: purchases))
             },
-            shared: data.receivables.sharedByEntry)
+            shared: data.receivables.sharedByEntry, salary: data.salary)
         self.month = month
         self.current = current
         cardNames = names

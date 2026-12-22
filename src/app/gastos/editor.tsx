@@ -20,9 +20,11 @@ import {
 import { useAccountChange } from "./use-account-change"
 
 export type Draft = {
-  kind: Entry["kind"] | "limit"
+  kind: Entry["kind"] | "limit" | "salary"
   entry?: Entry
   amount?: number
+  /** The day of the month the salary lands. */
+  payday?: number
   card?: string
   month: string
   /** The limit in force was set in an earlier month, so there is none here to delete. */
@@ -74,7 +76,9 @@ export function Editor({
     : undefined
   const observation = original ?? sameDay[0]
   const [included, setIncluded] = useState(!!original)
-  const isEdit = !!entry || (kind === "limit" && amount !== undefined)
+  // Neither belongs to a date: they hold until changed.
+  const standing = kind === "limit" || kind === "salary"
+  const isEdit = !!entry || (standing && amount !== undefined)
   const label = receipt
     ? "recebimento"
     : daily
@@ -83,14 +87,16 @@ export function Editor({
         ? "pagamento"
         : kind === "balance"
           ? "saldo"
-          : "limite"
+          : kind === "salary"
+            ? "salário"
+            : "limite"
   const action = deleting
     ? "Excluir"
     : isEdit
       ? "Editar"
       : kind === "limit"
         ? "Definir"
-        : kind === "balance"
+        : kind === "balance" || kind === "salary"
           ? "Informar"
           : "Novo"
 
@@ -102,12 +108,13 @@ export function Editor({
     const payload = deleting
       ? entry
         ? { kind: "delete", id: entry.id }
-        : { kind: "removeLimit", month }
+        : { kind: kind === "salary" ? "removeSalary" : "removeLimit", month }
       : {
           kind: receipt ? "receipt" : kind,
           id: entry?.id,
           amount_cents: data.get("amount"),
           month,
+          day: data.get("payday"),
           occurred_at: alreadyIncluded ? observation.occurred_at : at,
           included: alreadyIncluded,
           receivable_id: receipt?.id,
@@ -133,6 +140,13 @@ export function Editor({
           {formatMonthLabel(month)}
           {kind === "limit" && !deleting && " em diante, até você mudar"}
         </p>
+      ) : kind === "salary" ? (
+        !deleting && (
+          <p>
+            Soma em “Após as contas do mês” até você informar um saldo a partir desse dia ou
+            lançar uma entrada com a categoria Salário.
+          </p>
+        )
       ) : receipt ? (
         <p>{receipt.label}</p>
       ) : null}
@@ -141,7 +155,9 @@ export function Editor({
           Confirmar exclusão?{" "}
           {kind === "limit"
             ? "Se houver um limite de um mês anterior, ele volta a valer."
-            : split.rows.length
+            : kind === "salary"
+              ? "A previsão volta a contar só com o saldo."
+              : split.rows.length
               ? "A divisão e o que as pessoas te devem por ela também somem."
               : "Os totais serão recalculados."}
         </p>
@@ -211,7 +227,21 @@ export function Editor({
               )}
             </>
           )}
-          {kind !== "limit" && (
+          {kind === "salary" && (
+            <label>
+              Dia em que cai
+              <Input
+                name="payday"
+                type="number"
+                inputMode="numeric"
+                required
+                min={1}
+                max={31}
+                defaultValue={draft.payday ?? 30}
+              />
+            </label>
+          )}
+          {!standing && (
             <>
               <div className="grid grid-cols-[3fr_2fr] gap-2">
                 <label className="min-w-0">

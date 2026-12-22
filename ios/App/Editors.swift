@@ -114,6 +114,46 @@ struct EntryEditor: View {
     }
 }
 
+struct SalaryEditor: View {
+    @State var draft: SalaryDraft
+    private let original: SalaryDraft
+    @Environment(AppModel.self) private var model
+
+    init(draft: SalaryDraft) {
+        _draft = State(initialValue: draft)
+        original = draft
+    }
+
+    var body: some View {
+        EditorSheet(
+            title: draft.isEditing ? "Editar salário" : "Informar salário", hasChanges: draft != original
+        ) {
+            try await model.service.apply(draft.change())
+        } fields: {
+            Section {
+                AmountField(title: "Valor (R$)", text: $draft.amount)
+                Picker("Dia em que cai", selection: $draft.day) {
+                    ForEach(1...31, id: \.self) { Text(String($0)) }
+                }
+                .tint(.mutedInk)
+            } footer: {
+                Text(
+                    "Soma em “Após as contas do mês” até você informar um saldo a partir desse dia ou "
+                        + "lançar uma entrada com a categoria Salário."
+                )
+                .foregroundStyle(.mutedInk)
+            }
+            if draft.isEditing {
+                DeleteSection(
+                    title: "Excluir salário", warning: "A previsão volta a contar só com o saldo."
+                ) {
+                    try await model.service.apply(.removeSalary)
+                }
+            }
+        }
+    }
+}
+
 struct DebtEditor: View {
     @State var draft: DebtDraft
     private let original: DebtDraft

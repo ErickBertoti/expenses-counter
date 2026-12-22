@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createClient } from "@/lib/server"
 import { revalidatePath } from "next/cache"
+import { readSalary } from "@/lib/salary"
 import { changeAccount } from "./actions"
 import { fakeClient } from "./fake-client"
 
@@ -87,6 +88,31 @@ it("rejects impossible dates, negative cash flows and invalid limits", async () 
     expect(await changeAccount(input)).toBeTruthy()
   }
   expect(createClient).not.toHaveBeenCalled()
+})
+
+it("keeps the salary in the account's own metadata", async () => {
+  const updateUser = vi.fn().mockResolvedValue({ error: null })
+  vi.mocked(createClient).mockResolvedValue({
+    auth: { getUser: async () => ({ data: { user: { id: "owner" } } }), updateUser },
+  } as unknown as Awaited<ReturnType<typeof createClient>>)
+  expect(
+    await changeAccount({ kind: "salary", amount_cents: "4.500,00", day: "30" })
+  ).toBeNull()
+  const salary = { amount_cents: 450000, day: 30 }
+  expect(updateUser).toHaveBeenLastCalledWith({ data: { salary } })
+  expect(readSalary({ salary })).toEqual(salary)
+  expect(revalidatePath).toHaveBeenCalledWith("/gastos", "page")
+  expect(await changeAccount({ kind: "removeSalary" })).toBeNull()
+  expect(updateUser).toHaveBeenLastCalledWith({ data: { salary: null } })
+
+  updateUser.mockClear()
+  for (const wrong of [{ day: "0" }, { day: "32" }, { day: null }, { amount_cents: "0" }])
+    expect(
+      await changeAccount({ kind: "salary", amount_cents: "10", day: "30", ...wrong })
+    ).toBeTruthy()
+  expect(updateUser).not.toHaveBeenCalled()
+  for (const metadata of [undefined, {}, { salary: null }, { salary: { day: 30 } }])
+    expect(readSalary(metadata)).toBeNull()
 })
 
 describe("correcting the time of a balance", () => {
