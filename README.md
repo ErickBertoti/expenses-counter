@@ -45,13 +45,24 @@ Run the migrations that are still missing in the SQL Editor, in order and before
 
 Skip the version insert if the Supabase CLI already recorded it.
 
-## iOS app
+## iPhone and Mac apps
 
-A native SwiftUI app for iPhone lives in [`ios`](ios). It talks to Supabase directly, with the same account and row level security as the site, so it does not depend on Vercel.
+Native SwiftUI apps for iPhone and Mac live in [`ios`](ios). They talk to Supabase directly, with the same account and row level security as the site, so they do not depend on Vercel.
+
+### iPhone
 
 - **Tabs:** Meus gastos, Cartões and A receber, with the same forms, charts, filters, month export and card management as the site. Saving needs a connection; without one the app shows the last data it downloaded.
 - **Widgets:** *Saldo e após as contas* and *A receber*. They show a summary the app saves after each update, with its time. Changes made on the site appear when the app opens or when iOS runs its background refresh.
 - **Dynamic Island:** *Modo compras* adds up items while you shop and shows what is left of the month's limit. *Fatura vence hoje* starts at 9:00 on a card's due day while its bill is open. It needs a due day on the card, and paying there only records the payment.
+
+### Mac
+
+- **Window:** a sidebar with the three areas, each card's open bill and who owes you. *Meus gastos* starts with the path from today's balance to what is left after the bills. *Cartões* has a table that sorts by any column, with a details panel.
+- **Menu bar:** the balance, the open bills and a quick expense, without opening the window. Closing the window leaves the app there; ⌘Q quits.
+- **Fatura vence hoje:** a notification at 9:00 on a card's due day. It does not show the amount.
+- Data is fetched when the app opens or comes to the front, when the Mac wakes and every 15 minutes.
+
+The apps share the panels and forms in `ios/Common`. Screens that belong to one of them are in `ios/App` and `ios/Mac`.
 
 ### Shared rules
 
@@ -80,9 +91,13 @@ You need Xcode 27, an iPhone with iOS 27 and an Apple account added to Xcode.
 
 With a free Apple account the app stops opening after 7 days. Run it again from Xcode to renew it. Data and sign-in are kept.
 
+### Installing on a Mac
+
+You need macOS 26 and the same private settings. Choose the **Despesas Mac** scheme, build, and copy `Despesas.app` to Aplicativos. The app uses only entitlements that need no provisioning profile, so it should keep opening after 7 days even with a free account.
+
 ### Testing without real data
 
-The **Despesas (teste local)** scheme only talks to a Supabase running on your computer, with the fictional account in [`supabase/seed.sql`](supabase/seed.sql). It needs Docker.
+The **(teste local)** schemes only talk to a Supabase running on your computer, with the fictional account in [`supabase/seed.sql`](supabase/seed.sql). It needs Docker.
 
 ```bash
 npx supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
@@ -104,7 +119,7 @@ LOCAL_SUPABASE_KEY=sb_publishable_... swift test --package-path ios/FinanceKit
 
 ## Tech stack
 
-Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth and PostgreSQL) · Zod · Vitest · Vercel · SwiftUI · WidgetKit · ActivityKit
+Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth and PostgreSQL) · Zod · Vitest · Vercel · SwiftUI · Swift Charts · WidgetKit · ActivityKit
 
 ## Running locally
 

@@ -7,6 +7,11 @@ struct CardsManager: View {
     @State private var deleting: Card?
     @State private var problem: String?
     @State private var busy = false
+    #if os(iOS)
+    private static let top: CGFloat = 0
+    #else
+    private static let top: CGFloat = 20
+    #endif
 
     var body: some View {
         let cards = model.data?.cards ?? []
@@ -17,7 +22,7 @@ struct CardsManager: View {
                     "O cartão padrão já vem escolhido nas compras novas. Arquivar tira o cartão dos "
                         + "formulários sem apagar o histórico. Só dá para excluir um cartão sem lançamentos."
                 )
-                .font(.subheadline)
+                .font(.minor)
                 .foregroundStyle(.mutedInk)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let problem {
@@ -28,12 +33,13 @@ struct CardsManager: View {
                 }
             }
             .padding(.horizontal)
+            .padding(.top, Self.top)
             .padding(.bottom, 24)
         }
         .disabled(busy)
         .background(.page)
         .navigationTitle("Meus cartões")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineTitle()
         .toolbar {
             Button("Novo cartão", systemImage: "plus") { model.sheet = .card(CardDraft()) }
         }
@@ -61,10 +67,10 @@ struct CardsManager: View {
                         if card.isArchived { Tag(text: "Arquivado") }
                     }
                     Text(card.scheduleLabel.isEmpty ? "Sem dia de fechamento" : card.scheduleLabel)
-                        .font(.subheadline)
+                        .font(.minor)
                         .foregroundStyle(.mutedInk)
                     Text(usage == 0 ? "Nenhum lançamento" : usage == 1 ? "1 lançamento" : "\(usage) lançamentos")
-                        .font(.caption)
+                        .font(.small)
                         .foregroundStyle(.mutedInk)
                 }
                 Spacer()
@@ -75,6 +81,7 @@ struct CardsManager: View {
                         .frame(width: 44, height: 44)
                         .background(.muted, in: .circle)
                 }
+                .iconMenuStyle()
                 .accessibilityLabel("Opções de \(card.name)")
             }
         }
@@ -111,6 +118,12 @@ struct CardsManager: View {
 }
 
 struct CardEditor: View {
+    #if os(iOS)
+    private static let reminder = "hoje” na Dynamic Island."
+    #else
+    private static let reminder = "hoje”."
+    #endif
+
     @State var draft: CardDraft
     private let original: CardDraft
     private let saved: (Card) -> Void
@@ -129,8 +142,8 @@ struct CardEditor: View {
             saved(try await model.service.save(draft.change()))
         } fields: {
             Section {
-                TextField("Nome", text: $draft.name, prompt: Text("Nome. Ex.: Nubank, cartão da mãe"))
-                    .textInputAutocapitalization(.words)
+                TextField("Nome", text: $draft.name, prompt: .example("Nome", "Nubank, cartão da mãe"))
+                    .capitalizesNames()
             }
             Section {
                 day("Fecha dia", $draft.closingDay)
@@ -138,7 +151,7 @@ struct CardEditor: View {
             } footer: {
                 Text(
                     "O fechamento sugere o mês da 1ª parcela. O vencimento ativa o aviso “Fatura vence "
-                        + "hoje” na Dynamic Island."
+                        + Self.reminder
                 )
                 .foregroundStyle(.mutedInk)
             }

@@ -169,6 +169,7 @@ struct FinancesParity {
             struct Card: Decodable, Equatable { let id: String, cents: Int, itemCount: Int }
             struct Row: Decodable, Equatable { let month: Month, change: Int, percentage: Int? }
             let remainingCents: Int, activePurchases: Int, activeMonthlyExpenses: Int
+            let reversedSorts: [String: [String]]
             let sorts: [String: [String]], monthlyExpenses: [String], timeline: [Point]
             let impacts: [Impact], rankings: [String: [String]], peak: Month?, nextDrop: Drop?
             let percentages: [Int], byCard: [Card], rows: [Row]
@@ -202,6 +203,7 @@ struct FinancesParity {
             #expect(actual.summary == expected.summary, "cenário \(index)")
             #expect(actual.receivables == expected.receivables, "cenário \(index)")
             #expect(actual.filtered.sorts == expected.filtered.sorts, "cenário \(index)")
+            #expect(actual.filtered.reversedSorts == expected.filtered.reversedSorts, "cenário \(index)")
             #expect(actual.filtered.rankings == expected.filtered.rankings, "cenário \(index)")
             #expect(actual.filtered == expected.filtered, "cenário \(index)")
             #expect(actual.exportText == expected.exportText, "cenário \(index)")
@@ -272,6 +274,12 @@ extension FinancesParity.Expected.Filtered {
         sorts = Dictionary(
             uniqueKeysWithValues: PurchaseSort.allCases.map {
                 ($0.rawValue, FilteredCards(report, filters: filters, sort: $0).purchases.map(\.id))
+            })
+        reversedSorts = Dictionary(
+            uniqueKeysWithValues: PurchaseSort.allCases.filter { $0 != .standard }.map {
+                let order = PurchaseOrder(
+                    $0, month: report.month, order: $0.naturalOrder == .forward ? .reverse : .forward)
+                return ($0.rawValue, FilteredCards(report, filters: filters, order: order).purchases.map(\.id))
             })
         monthlyExpenses = view.monthlyExpenses.map(\.id)
         timeline = analytics.timeline.map {

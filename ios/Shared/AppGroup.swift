@@ -1,3 +1,4 @@
+#if os(iOS)
 import FinanceCore
 import Foundation
 
@@ -43,3 +44,4 @@ nonisolated struct ShoppingRecord: Codable, Hashable {
     /// Livre para gastar, sem contar estas compras. Vazio quando não há limite.
     var free: Int?
 }
+#endif

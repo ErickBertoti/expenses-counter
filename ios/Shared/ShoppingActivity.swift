@@ -1,3 +1,4 @@
+#if os(iOS)
 import ActivityKit
 import AppIntents
 import FinanceCore
@@ -80,3 +81,4 @@ nonisolated struct UndoShoppingItem: LiveActivityIntent {
 extension Notification.Name {
     nonisolated static let shoppingChanged = Notification.Name("shoppingChanged")
 }
+#endif

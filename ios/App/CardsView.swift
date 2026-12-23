@@ -195,31 +195,7 @@ struct CardsView: View {
                     disabled == 0 ? nil : disabled == 1 ? "1 desativada" : "\(disabled) desativadas",
                 ].compactMap { $0 }.joined(separator: " · "))
         }
-        ForEach(rows) { expense in
-            Panel {
-                AdaptiveRow(alignment: .firstTextBaseline) {
-                    Text(expense.description).font(.headline)
-                    Spacer()
-                    Text(Money.format(expense.amountCents)).fontWeight(.semibold).monospacedDigit()
-                }
-                Text(
-                    "\(model.data?.cards.first { $0.id == expense.cardID }?.name ?? "Cartão") · "
-                        + expense.periodLabel
-                )
-                .font(.subheadline)
-                .foregroundStyle(.mutedInk)
-                if let notes = expense.notes { Text(notes).font(.subheadline) }
-                RecordActions(isDisabled: expense.isDisabled) {
-                    model.sheet = .monthlyExpense(MonthlyExpenseDraft(editing: expense))
-                } toggle: {
-                    change {
-                        try await model.service.setMonthlyExpense(
-                            expense.id, disabled: !expense.isDisabled)
-                    }
-                }
-            }
-            .opacity(expense.isDisabled ? 0.7 : 1)
-        }
+        ForEach(rows) { MonthlyExpensePanel(expense: $0, change: change) }
     }
 
     private func change(_ write: @escaping () async throws -> Void) {
@@ -301,86 +277,5 @@ private struct PurchasePanel: View {
             Text(value).fontWeight(.semibold).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct RecordActions: View {
-    let isDisabled: Bool
-    let edit: () -> Void
-    let toggle: () -> Void
-
-    var body: some View {
-        HStack {
-            PanelButton(title: "Editar", action: edit)
-            PanelButton(title: isDisabled ? "Reativar" : "Desativar", action: toggle)
-        }
-    }
-}
-
-/// Status, cartão, ordem e o que entra nos totais.
-private struct FiltersSheet: View {
-    @Binding var filters: CardFilters
-    @Binding var sort: PurchaseSort
-    let cards: [Card]
-    let month: Month
-    @Environment(\.dismiss) private var dismiss
-
-    static func label(_ status: PurchaseStatus) -> String {
-        switch status {
-        case .active: "Em andamento"
-        case .completed: "Concluídas"
-        case .disabled: "Desativadas"
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Status", selection: $filters.status) {
-                        Text("Ativas e concluídas").tag(PurchaseStatus?.none)
-                        ForEach([PurchaseStatus.active, .completed, .disabled], id: \.self) {
-                            Text(Self.label($0)).tag(Optional($0))
-                        }
-                    }
-                    Picker("Cartão", selection: $filters.cardID) {
-                        Text("Todos").tag(String?.none)
-                        ForEach(cards) { card in
-                            Text(card.isArchived ? "\(card.name) (arquivado)" : card.name)
-                                .tag(Optional(card.id))
-                        }
-                    }
-                    Picker("Ordenar compras", selection: $sort) {
-                        ForEach(PurchaseSort.allCases) { Text($0.label) }
-                    }
-                }
-                .listRowBackground(Color.panel)
-                Section {
-                    Toggle("Só o que cai em \(month.name.lowercased())", isOn: $filters.onlyThisMonth)
-                    Toggle("Incluir desativadas nos totais", isOn: $filters.includesDisabled)
-                } footer: {
-                    Text("Incluir as desativadas mostra e soma os valores delas, sem reativar nada.")
-                        .foregroundStyle(.mutedInk)
-                }
-                .listRowBackground(Color.panel)
-                Section {
-                    Button("Limpar filtros") {
-                        filters = CardFilters()
-                        sort = .standard
-                    }
-                    .foregroundStyle(.brand)
-                    .disabled(!filters.isActive && sort == .standard)
-                }
-                .listRowBackground(Color.panel)
-            }
-            .tint(.brand)
-            .foregroundStyle(.ink)
-            .scrollContentBackground(.hidden)
-            .background(.page)
-            .navigationTitle("Filtros")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Pronto") { dismiss() }.fontWeight(.semibold) }
-        }
-        .presentationDetents([.medium, .large])
     }
 }

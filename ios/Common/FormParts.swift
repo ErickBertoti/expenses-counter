@@ -28,13 +28,13 @@ struct EditorSheet<Fields: View>: View {
             .scrollContentBackground(.hidden)
             .background(.page)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .formTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar", systemImage: "xmark", role: .cancel) {
                         if hasChanges { confirmsDiscard = true } else { dismiss() }
                     }
+                    .sheetButtonStyle()
                     .disabled(busy)
                     .confirmationDialog(
                         "Descartar o que você digitou?", isPresented: $confirmsDiscard,
@@ -52,6 +52,7 @@ struct EditorSheet<Fields: View>: View {
                 }
             }
         }
+        .formSheet()
         .interactiveDismissDisabled(busy || hasChanges)
         .sensoryFeedback(.error, trigger: problem) { $1 != nil }
     }
@@ -89,6 +90,7 @@ struct DeleteSection: View {
     var body: some View {
         Section {
             Button(title, role: .destructive) { confirms = true }
+                .formActionStyle()
                 .foregroundStyle(.danger)
                 .confirmationDialog(title + "?", isPresented: $confirms, titleVisibility: .visible) {
                     Button("Excluir", role: .destructive) { submit(delete) }
@@ -109,8 +111,9 @@ struct AmountField: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
-            TextField(allowsNegative ? "-50,00" : "0,00", text: $text)
-                .keyboardType(allowsNegative ? .numbersAndPunctuation : .decimalPad)
+            TextField(title, text: $text, prompt: Text(allowsNegative ? "-50,00" : "0,00"))
+                .labelsHidden()
+                .amountKeyboard(allowsNegative: allowsNegative)
                 .multilineTextAlignment(.trailing)
                 .font(.title2.weight(.semibold))
                 .monospacedDigit()
@@ -215,8 +218,9 @@ struct PersonField: View {
 
     var body: some View {
         HStack {
-            TextField(placeholder, text: $name)
-                .textInputAutocapitalization(.words)
+            TextField(placeholder, text: $name, prompt: Text(placeholder))
+                .labelsHidden()
+                .capitalizesNames()
                 .autocorrectionDisabled()
             if !people.isEmpty {
                 Menu("Pessoas já usadas", systemImage: "person.crop.circle.badge.checkmark") {
@@ -224,6 +228,7 @@ struct PersonField: View {
                 }
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.brand)
+                .iconMenuStyle()
             }
         }
     }
@@ -240,6 +245,7 @@ struct SplitSection: View {
         Section {
             if split.rows.isEmpty {
                 Button("Dividir com alguém", systemImage: "person.2") { split.rows.append(.init()) }
+                    .formActionStyle()
                     .foregroundStyle(.brand)
             } else {
                 Picker("Como dividir", selection: mode) {
@@ -254,17 +260,28 @@ struct SplitSection: View {
                     HStack {
                         PersonField(placeholder: "Nome", name: $row.person, people: people)
                         if split.mode != .equal {
-                            TextField(split.mode == .percent ? "50%" : "0,00", text: $row.value)
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 72)
-                                .accessibilityLabel("Parte de \(row.person)")
+                            TextField(
+                                "Parte", text: $row.value, prompt: Text(split.mode == .percent ? "50%" : "0,00")
+                            )
+                            .labelsHidden()
+                            .amountKeyboard()
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                            .accessibilityLabel("Parte de \(row.person)")
                         }
                         if split.mode != .amount {
                             Text(cents.map(Money.format) ?? "—")
                                 .monospacedDigit()
                                 .foregroundStyle(.mutedInk)
                         }
+                        #if os(macOS)
+                        Button("Tirar \(row.person)", systemImage: "minus.circle") {
+                            split.rows.removeAll { $0.id == row.id }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Tirar da divisão")
+                        #endif
                     }
                     .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     .swipeActions {
@@ -272,9 +289,11 @@ struct SplitSection: View {
                     }
                 }
                 Button("Mais uma pessoa", systemImage: "plus") { split.rows.append(.init()) }
+                    .formActionStyle()
                     .foregroundStyle(.brand)
                     .disabled(split.rows.count >= SplitDraft.maxPeople)
                 Button("Não dividir", systemImage: "xmark", role: .destructive) { split.rows = [] }
+                    .formActionStyle()
                     .foregroundStyle(.danger)
             }
         } header: {
@@ -285,7 +304,9 @@ struct SplitSection: View {
                     Text(
                         "Sua parte: \(result.own.flatMap { $0 < 0 ? nil : Money.format($0) } ?? "—") · "
                             + "A receber: \(Money.format(result.owed))")
+                    #if os(iOS)
                     Text("Deslize um nome para tirá-lo da divisão.")
+                    #endif
                 }
                 .foregroundStyle(.mutedInk)
             }

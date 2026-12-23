@@ -24,8 +24,7 @@ struct LoginView: View {
                 VStack(spacing: 12) {
                     TextField("Email", text: $email)
                         .textContentType(.username)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
+                        .emailKeyboard()
                         .autocorrectionDisabled()
                         .focused($focus, equals: .email)
                         .submitLabel(.next)
@@ -50,6 +49,7 @@ struct LoginView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(busy || email.isEmpty || password.isEmpty)
                     Button("Criar ou redefinir senha", action: requestReset)
+                        .linkStyle()
                         .disabled(busy)
                 }
             }
@@ -104,10 +104,17 @@ struct LoginView: View {
 }
 
 private struct LoginField: ViewModifier {
+    #if os(iOS)
+    private static let height: CGFloat = 50
+    #else
+    private static let height: CGFloat = 38
+    #endif
+
     func body(content: Content) -> some View {
         content
+            .textFieldStyle(.plain)
             .padding(.horizontal, 14)
-            .frame(minHeight: 50)
+            .frame(minHeight: Self.height)
             .background(.panel, in: .rect(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.line) }
     }

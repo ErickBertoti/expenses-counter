@@ -16,9 +16,12 @@ public struct ServiceError: Error, Hashable, Sendable {
 public final class FinanceService: Sendable {
     let client: SupabaseClient
 
-    /// A sessão fica no Keychain do aparelho.
-    public convenience init(url: URL, key: String) {
-        self.init(url: url, key: key, storage: KeychainLocalStorage())
+    /// A sessão fica no Keychain do aparelho. No Mac, o Keychain é o mesmo para todos os apps,
+    /// então ela precisa de um nome próprio.
+    public convenience init(url: URL, key: String, keychain: String? = nil) {
+        self.init(
+            url: url, key: key,
+            storage: keychain.map { KeychainLocalStorage(service: $0) } ?? KeychainLocalStorage())
     }
 
     init(url: URL, key: String, storage: any AuthLocalStorage) {

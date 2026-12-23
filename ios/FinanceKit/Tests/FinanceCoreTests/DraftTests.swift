@@ -213,3 +213,40 @@ struct GlanceTests {
         #expect(session.items.isEmpty)
     }
 }
+
+struct DayTests {
+    private func movement(_ time: String, _ kind: Entry.Kind = .expense, id: String, cardID: String? = nil)
+        -> MonthSummary.Movement
+    {
+        MonthSummary.Movement(entry: entry(kind, time, 1000, id: id, cardID: cardID), own: 1000)
+    }
+
+    @Test func groupsByDayInOrder() {
+        let days = [
+            movement("2026-12-22T15:00:00", id: "a"), movement("2026-12-22T08:00:00", .income, id: "b"),
+            movement("2026-12-17T08:00:00", id: "c"),
+        ].byDay
+        #expect(days.map(\.day) == ["2026-12-22", "2026-12-17"])
+        #expect(days.map { $0.movements.map(\.id) } == [["a", "b"], ["c"]])
+        #expect(days.map(\.flow) == [0, -1000])
+        #expect([MonthSummary.Movement]().byDay.isEmpty)
+    }
+
+    @Test func searchesWithoutAccents() {
+        let rows = [
+            movement("2026-12-22T15:00:00", id: "a"),
+            movement("2026-12-21T15:00:00", .payment, id: "p", cardID: "azul"),
+        ]
+        #expect(rows.matching(" almoco ").map(\.id) == ["a"])
+        #expect(rows.matching("ALIMENTACAO").map(\.id) == ["a"])
+        #expect(rows.matching("cartão az", cardNames: ["azul": "Cartao Azul"]).map(\.id) == ["p"])
+        #expect(rows.matching("  ").count == 2 && rows.matching("nada").isEmpty)
+    }
+
+    @Test func namesTheDay() {
+        #expect(CivilDate.dayLabel("2026-12-22", today: "2026-12-22") == "Hoje")
+        #expect(CivilDate.dayLabel("2026-12-21", today: "2026-12-22") == "Ontem")
+        #expect(CivilDate.dayLabel("2026-12-17", today: "2026-12-22") == "quinta-feira, 17 de dezembro")
+        #expect(CivilDate.dayLabel("2025-12-17", today: "2026-12-22").hasSuffix("de 2025"))
+    }
+}

@@ -43,6 +43,12 @@ public struct CardFilters: Hashable, Sendable {
 
 public enum PurchaseSort: String, CaseIterable, Identifiable, Sendable {
     case standard, installment, total, remaining, duration, completion, name
+    /// Só na tabela do Mac.
+    case card
+
+    public static let allCases: [PurchaseSort] = [
+        .standard, .installment, .total, .remaining, .duration, .completion, .name,
+    ]
 
     public var id: Self { self }
     public var label: String {
@@ -54,27 +60,60 @@ public enum PurchaseSort: String, CaseIterable, Identifiable, Sendable {
         case .duration: "Mais longa"
         case .completion: "Termina primeiro"
         case .name: "Nome A–Z"
+        case .card: "Cartão A–Z"
+        }
+    }
+
+    /// Do maior para o menor nos valores, de A a Z nos nomes.
+    public var naturalOrder: SortOrder {
+        switch self {
+        case .installment, .total, .remaining, .duration: .reverse
+        case .standard, .completion, .name, .card: .forward
         }
     }
 }
 
-extension [PurchaseProgress] {
-    public func sorted(by sort: PurchaseSort, month: Month) -> [PurchaseProgress] {
-        guard sort != .standard else { return self }
-        return stableSorted { left, right in
-            let result: ComparisonResult =
-                switch sort {
-                case .standard: .orderedSame
-                // Quem não tem parcela no mês fica por último.
-                case .installment: order(right.installment(in: month) ?? -1, left.installment(in: month) ?? -1)
-                case .total: order(right.purchase.totalCents, left.purchase.totalCents)
-                case .remaining: order(right.remainingCents, left.remainingCents)
-                case .duration: order(right.purchase.installmentCount, left.purchase.installmentCount)
-                case .completion: order(left.completionMonth, right.completionMonth)
-                case .name: left.purchase.description.brazilianOrder(right.purchase.description)
-                }
-            return result == .orderedSame ? nameOrder(left, right) : result
+/// Uma ordem com direção. Mesmas regras de `sortPurchases`.
+public struct PurchaseOrder: SortComparator, Hashable, Sendable {
+    public var sort: PurchaseSort
+    public var month: Month
+    public var order: SortOrder
+
+    public init(_ sort: PurchaseSort, month: Month, order: SortOrder? = nil) {
+        self.sort = sort
+        self.month = month
+        self.order = order ?? sort.naturalOrder
+    }
+
+    public func compare(_ left: PurchaseProgress, _ right: PurchaseProgress) -> ComparisonResult {
+        let result: ComparisonResult
+        switch sort {
+        case .standard: return .orderedSame
+        case .installment:
+            switch (left.installment(in: month), right.installment(in: month)) {
+            // Quem não tem parcela no mês fica por último nas duas direções.
+            case (nil, .some): return .orderedDescending
+            case (.some, nil): return .orderedAscending
+            case (let left, let right): result = FinanceCore.order(left ?? 0, right ?? 0)
+            }
+        case .total: result = FinanceCore.order(left.purchase.totalCents, right.purchase.totalCents)
+        case .remaining: result = FinanceCore.order(left.remainingCents, right.remainingCents)
+        case .duration:
+            result = FinanceCore.order(left.purchase.installmentCount, right.purchase.installmentCount)
+        case .completion: result = FinanceCore.order(left.completionMonth, right.completionMonth)
+        case .name: result = left.purchase.description.brazilianOrder(right.purchase.description)
+        case .card: result = left.cardName.brazilianOrder(right.cardName)
         }
+        // O desempate é sempre pelo nome, sem inverter.
+        if result == .orderedSame { return nameOrder(left, right) }
+        return order == .forward
+            ? result : result == .orderedAscending ? .orderedDescending : .orderedAscending
+    }
+}
+
+extension [PurchaseProgress] {
+    public func sorted(by order: PurchaseOrder) -> [PurchaseProgress] {
+        order.sort == .standard ? self : stableSorted(by: order.compare)
     }
 }
 
@@ -96,10 +135,14 @@ public struct FilteredCards: Sendable {
     public var activeMonthlyExpenseCount: Int { monthlyExpenses.count { !$0.isDisabled } }
 
     public init(_ report: MonthReport, filters: CardFilters, sort: PurchaseSort = .standard) {
+        self.init(report, filters: filters, order: PurchaseOrder(sort, month: report.month))
+    }
+
+    public init(_ report: MonthReport, filters: CardFilters, order: PurchaseOrder) {
         let month = report.month
         let listMonth = filters.onlyThisMonth ? month : nil
         purchases = report.purchases.filter { filters.matches($0, in: listMonth) }
-            .sorted(by: sort, month: month)
+            .sorted(by: order)
         monthlyExpenses = report.monthlyExpenses.filter { filters.matches($0, in: listMonth) }
 
         let counted = report.purchases.filter { filters.matches($0, in: nil) }

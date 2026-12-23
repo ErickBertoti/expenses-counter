@@ -17,7 +17,9 @@ struct EntryEditor: View {
     var body: some View {
         EditorSheet(title: title, hasChanges: draft != original) {
             try await model.service.apply(draft.change())
+            #if os(iOS)
             if fromShopping { await model.finishShopping() }
+            #endif
         } fields: {
             Section {
                 if draft.isDaily {
@@ -30,7 +32,7 @@ struct EntryEditor: View {
                 AmountField(
                     title: "Valor (R$)", text: $draft.amount, allowsNegative: draft.kind == .balance)
                 if draft.isDaily {
-                    TextField("Descrição", text: $draft.description, prompt: Text("Descrição. Ex.: Almoço"))
+                    TextField("Descrição", text: $draft.description, prompt: .example("Descrição", "Almoço"))
                     Picker("Categoria", selection: $draft.category) {
                         if draft.category == nil { Text("Escolha").tag(FinanceCore.Category?.none) }
                         ForEach(FinanceCore.Category.allCases) { Text($0.rawValue).tag(Optional($0)) }
@@ -176,7 +178,7 @@ struct DebtEditor: View {
                 PersonField(
                     placeholder: "Quem te deve", name: $draft.person,
                     people: model.data?.receivables.knownPeople ?? [])
-                TextField("Do quê", text: $draft.description, prompt: Text("Do quê. Ex.: Uber da festa"))
+                TextField("Do quê", text: $draft.description, prompt: .example("Do quê", "Uber da festa"))
                 DayField(title: "Desde quando", day: draft.since, upToToday: true) { draft.since = $0 }
             }
             if let id = draft.debtID {
@@ -209,12 +211,14 @@ struct PurchaseEditor: View {
             hasChanges: draft != original
         ) {
             try await model.service.save(draft.change())
+            #if os(iOS)
             if fromShopping { await model.finishShopping() }
+            #endif
         } fields: {
             Section {
                 AmountField(title: "Valor total (R$)", text: $draft.amount)
                 TextField(
-                    "Descrição", text: $draft.description, prompt: Text("Descrição. Ex.: Notebook, viagem"))
+                    "Descrição", text: $draft.description, prompt: .example("Descrição", "Notebook, viagem"))
                 CardField(
                     cards: (model.data?.cards ?? []).selectable(including: original.cardID),
                     selection: draft.cardID
@@ -231,7 +235,8 @@ struct PurchaseEditor: View {
                         Text("Parcelas")
                         Spacer()
                         TextField("1", value: $draft.installmentCount, format: .number)
-                            .keyboardType(.numberPad)
+                            .labelsHidden()
+                            .countKeyboard()
                             .multilineTextAlignment(.trailing)
                             .monospacedDigit()
                             .accessibilityLabel("Número de parcelas")
@@ -244,7 +249,8 @@ struct PurchaseEditor: View {
                     Button("Usar \(month.label.lowercased()), pelo fechamento do cartão") {
                         draft.useSuggestion()
                     }
-                    .font(.subheadline)
+                    .formActionStyle()
+                    .font(.minor)
                     .foregroundStyle(.brand)
                 }
             } footer: {
@@ -291,7 +297,7 @@ struct MonthlyExpenseEditor: View {
             Section {
                 AmountField(title: "Valor mensal (R$)", text: $draft.amount)
                 TextField(
-                    "Descrição", text: $draft.description, prompt: Text("Descrição. Ex.: Academia"))
+                    "Descrição", text: $draft.description, prompt: .example("Descrição", "Academia"))
                 CardField(
                     cards: (model.data?.cards ?? []).selectable(including: original.cardID),
                     selection: draft.cardID
