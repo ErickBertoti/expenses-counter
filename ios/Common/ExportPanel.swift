@@ -6,13 +6,16 @@ import SwiftUI
 struct ExportPanel: View {
     let export: MonthExport
     @State private var copies = 0
+    #if os(macOS)
+    @State private var savesImage = false
+    #endif
 
     var body: some View {
         let image = ExportImage(export: export)
         Panel {
             PanelTitle("Exportar \(export.month.name.lowercased())")
             Text("O mês completo, sem filtros e sem itens desativados.")
-                .font(.subheadline)
+                .font(.minor)
                 .foregroundStyle(.mutedInk)
             AdaptiveRow {
                 ShareLink(
@@ -22,7 +25,7 @@ struct ExportPanel: View {
                     ExportButtonLabel("Enviar imagem", systemImage: "square.and.arrow.up")
                 }
                 Button {
-                    UIPasteboard.general.string = export.text
+                    Pasteboard.copy(export.text)
                     copies += 1
                 } label: {
                     ExportButtonLabel(
@@ -31,6 +34,13 @@ struct ExportPanel: View {
                 }
             }
             .buttonStyle(.plain)
+            #if os(macOS)
+            Button("Salvar imagem…") { savesImage = true }
+                .buttonStyle(.link)
+                .fileExporter(
+                    isPresented: $savesImage, item: image, contentTypes: [.png],
+                    defaultFilename: export.fileName) { _ in }
+            #endif
         }
         .sensoryFeedback(.success, trigger: copies) { $1 > $0 }
         .task(id: copies) {
@@ -53,7 +63,7 @@ private struct ExportButtonLabel: View {
 
     var body: some View {
         Label(title, systemImage: systemImage)
-            .font(.subheadline.weight(.medium))
+            .font(.minor.weight(.medium))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 12)
@@ -80,7 +90,7 @@ nonisolated struct ExportImage: Transferable, Sendable {
                 .environment(\.locale, Locale(identifier: "pt_BR")))
         renderer.scale = 3
         renderer.isOpaque = true
-        guard let data = renderer.uiImage?.pngData() else { throw CocoaError(.fileWriteUnknown) }
+        guard let data = renderer.png else { throw CocoaError(.fileWriteUnknown) }
         return data
     }
 }
@@ -92,10 +102,10 @@ struct ExportDocument: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Resumo de \(export.month.label.lowercased())").font(.title3.weight(.semibold))
-                Text(Money.format(export.totalCents)).font(.largeTitle.weight(.semibold))
+                Text("Resumo de \(export.month.label.lowercased())").font(.document(.title3).weight(.semibold))
+                Text(Money.format(export.totalCents)).font(.document(.largeTitle).weight(.semibold))
                 Text("\(export.itemCount) \(export.itemCount == 1 ? "item" : "itens") no mês")
-                    .font(.footnote)
+                    .font(.document(.footnote))
                     .foregroundStyle(.mutedInk)
             }
             HStack(spacing: 10) {
@@ -128,7 +138,7 @@ struct ExportDocument: View {
                         ], value: item.line.cents)
                 }
             }
-            Text("Itens desativados não entram neste resumo.").font(.caption).foregroundStyle(.mutedInk)
+            Text("Itens desativados não entram neste resumo.").font(.document(.caption)).foregroundStyle(.mutedInk)
         }
         .monospacedDigit()
         .foregroundStyle(.ink)
@@ -139,8 +149,8 @@ struct ExportDocument: View {
 
     private func tile(_ title: String, _ cents: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.mutedInk)
-            Text(Money.format(cents)).font(.headline)
+            Text(title).font(.document(.caption)).foregroundStyle(.mutedInk)
+            Text(Money.format(cents)).font(.document(.headline))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -149,25 +159,25 @@ struct ExportDocument: View {
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline).foregroundStyle(.brand)
+            Text(title).font(.document(.headline)).foregroundStyle(.brand)
             content()
         }
     }
 
     private func empty(_ text: String) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(.mutedInk)
+        Text(text).font(.document(.subheadline)).foregroundStyle(.mutedInk)
     }
 
     private func line(_ title: String, details: [String?] = [], value: Int) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.medium))
+                Text(title).font(.document(.subheadline).weight(.medium))
                 ForEach(details.compactMap { $0 }, id: \.self) {
-                    Text($0).font(.caption).foregroundStyle(.mutedInk)
+                    Text($0).font(.document(.caption)).foregroundStyle(.mutedInk)
                 }
             }
             Spacer(minLength: 12)
-            Text(Money.format(value)).font(.subheadline.weight(.semibold)).fixedSize()
+            Text(Money.format(value)).font(.document(.subheadline).weight(.semibold)).fixedSize()
         }
     }
 }

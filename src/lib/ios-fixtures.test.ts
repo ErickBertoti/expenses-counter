@@ -450,6 +450,23 @@ function calculate(input: ReturnType<typeof createScenario>) {
           ),
         ])
       ),
+      reversedSorts: Object.fromEntries(
+        Object.entries(sorts).flatMap(([name, sort]) =>
+          sort
+            ? [
+                [
+                  name,
+                  sortPurchases(
+                    listed,
+                    month,
+                    sort[0],
+                    sort[1] === "ascending" ? "descending" : "ascending"
+                  ).map((row) => row.id),
+                ],
+              ]
+            : []
+        )
+      ),
       monthlyExpenses: sortMonthlyExpensesForDashboard(
         filterMonthlyExpenses(monthlyExpenses, filters)
       ).map((row) => row.id),

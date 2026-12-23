@@ -81,6 +81,12 @@ struct Metric: View {
 
 /// Botão pequeno dentro de um painel.
 struct PanelButton: View {
+    #if os(iOS)
+    private static let height: CGFloat = 32
+    #else
+    private static let height: CGFloat = 26
+    #endif
+
     let title: String
     var onBrand = false
     let action: () -> Void
@@ -88,10 +94,10 @@ struct PanelButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.minor.weight(.medium))
                 .foregroundStyle(onBrand ? .brand : .ink)
                 .padding(.horizontal, 12)
-                .frame(minHeight: 32)
+                .frame(minHeight: Self.height)
                 .background(onBrand ? .onBrand : .muted, in: .capsule)
                 .contentShape(.rect.inset(by: -6))
         }
@@ -157,7 +163,7 @@ struct MonthSwitcher: View {
 }
 
 /// Um ano por vez, para ir direto a qualquer mês.
-private struct MonthGrid: View {
+struct MonthGrid: View {
     let selection: Month
     let current: Month
     let select: (Month) -> Void
@@ -187,7 +193,7 @@ private struct MonthGrid: View {
             }
             if selection != current {
                 Button("Voltar para o mês atual") { select(current) }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.minor.weight(.semibold))
                     .foregroundStyle(.brand)
                     .frame(minHeight: 32)
             }
@@ -247,7 +253,7 @@ struct DetailsButton: View {
                     .font(.caption2.weight(.bold))
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
             }
-            .font(.subheadline.weight(.medium))
+            .font(.minor.weight(.medium))
             .foregroundStyle(.mutedInk)
             .contentShape(.rect.inset(by: -12))
         }
@@ -275,6 +281,7 @@ struct EditableRow<Content: View>: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .highlightsUnderPointer()
         .accessibilityElement(children: .combine)
         .accessibilityHint("Abre para editar")
     }
@@ -309,7 +316,7 @@ struct BarRow: View {
             AdaptiveRow(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                    if let detail { Text(detail).font(.caption).foregroundStyle(.mutedInk) }
+                    if let detail { Text(detail).font(.small).foregroundStyle(.mutedInk) }
                 }
                 Spacer()
                 Text(value).monospacedDigit()
@@ -331,7 +338,7 @@ struct Tag: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.medium))
+            .font(.small.weight(.medium))
             .foregroundStyle(color)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)

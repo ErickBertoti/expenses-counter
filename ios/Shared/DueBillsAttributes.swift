@@ -1,3 +1,4 @@
+#if os(iOS)
 import ActivityKit
 import FinanceCore
 import Foundation
@@ -25,3 +26,4 @@ nonisolated struct DueBillsAttributes: ActivityAttributes {
         return AppLink.pay(cardID: bill.id, month: month).url
     }
 }
+#endif

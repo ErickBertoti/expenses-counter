@@ -2,7 +2,6 @@ import FinanceCore
 import FinanceData
 import Foundation
 import Observation
-import WidgetKit
 
 /// O estado do app: a sessão, os dados baixados e o que está aberto.
 @Observable
@@ -16,7 +15,9 @@ final class AppModel {
         case debt(DebtDraft)
         case card(CardDraft)
         case salary(SalaryDraft)
+        #if os(iOS)
         case shopping
+        #endif
 
         var id: AnyHashable {
             switch self {
@@ -26,7 +27,9 @@ final class AppModel {
             case .debt(let draft): draft.id
             case .card(let draft): draft.id
             case .salary(let draft): draft.id
+            #if os(iOS)
             case .shopping: "compras"
+            #endif
             }
         }
     }
@@ -38,7 +41,9 @@ final class AppModel {
     private(set) var updatedAt: Date?
     /// Por que os dados na tela podem estar desatualizados.
     private(set) var loadProblem: String?
-    private(set) var shopping: ShoppingRecord?
+    #if os(iOS)
+    var shopping: ShoppingRecord?
+    #endif
     private(set) var savedCount = 0
 
     var tab = Tab.expenses
@@ -60,12 +65,19 @@ final class AppModel {
         guard let url = URL(string: setting("SupabaseURL")), !setting("SupabaseKey").isEmpty else {
             fatalError("Preencha ios/Config/Local.xcconfig")
         }
+        #if os(iOS)
         service = FinanceService(url: url, key: setting("SupabaseKey"))
+        #else
+        service = FinanceService(
+            url: url, key: setting("SupabaseKey"), keychain: Bundle.main.bundleIdentifier)
+        #endif
         site = URL(string: "https://" + setting("SiteHost"))
         current = Clock.month()
         month = Clock.month()
         isSignedIn = service.isSignedIn
+        #if os(iOS)
         shopping = AppGroup.shopping
+        #endif
         if isSignedIn, let saved = LocalCopy.read() {
             data = saved.data
             updatedAt = saved.date
@@ -89,13 +101,10 @@ final class AppModel {
         await forget()
     }
 
-    /// Apaga deste iPhone tudo o que veio da conta.
+    /// Apaga deste aparelho tudo o que veio da conta.
     private func forget() async {
         latestLoad += 1
         LocalCopy.delete()
-        AppGroup.glance = nil
-        AppGroup.shopping = nil
-        shopping = nil
         sheet = nil
         data = nil
         report = nil
@@ -103,9 +112,7 @@ final class AppModel {
         updatedAt = nil
         loadProblem = nil
         isSignedIn = false
-        WidgetCenter.shared.reloadAllTimelines()
-        await ShoppingActivity.sync()
-        await DueBills.endAll()
+        await unpublish()
     }
 
     // MARK: Dados
@@ -123,9 +130,7 @@ final class AppModel {
             loadProblem = nil
             rebuild()
             LocalCopy.write(fresh, at: .now)
-            AppGroup.glance = Glance(fresh)
-            WidgetCenter.shared.reloadAllTimelines()
-            await DueBills.sync(fresh, canStart: !inBackground)
+            await publish(fresh, inBackground: inBackground)
         } catch {
             guard load == latestLoad, !(error is CancellationError) else { return }
             if !service.isSignedIn {
@@ -140,8 +145,7 @@ final class AppModel {
 
     /// Ao voltar para o app: troca o mês se ele virou e busca o que mudou no site.
     func becomeActive() async {
-        // Sem conta, nada de valores na Dynamic Island.
-        guard isSignedIn else { return await DueBills.endAll() }
+        guard isSignedIn else { return await unpublish() }
         let now = Clock.month()
         if now != current {
             let wasOnCurrent = month == current
@@ -149,8 +153,7 @@ final class AppModel {
             if wasOnCurrent { month = now }
             rebuild()
         }
-        reloadShopping()
-        await ShoppingActivity.startIfNeeded()
+        await resume()
         await refresh()
     }
 
@@ -251,60 +254,16 @@ final class AppModel {
         case .receivables:
             tab = .receivables
         case .shopping:
+            #if os(iOS)
             startShopping()
+            #endif
+            break
         case .pay(let cardID, let month):
             tab = .expenses
             let summary = data.month(month, current: current).summary
             if let bill = summary.bills.first(where: { $0.id == cardID }), bill.open > 0 {
                 pay(bill, month: month)
             }
-        }
-    }
-
-    // MARK: Modo compras
-
-    func startShopping() {
-        if shopping == nil {
-            let free = data?.month(current, current: current).summary.free
-            shopping = ShoppingRecord(session: ShoppingSession(), free: free)
-            AppGroup.shopping = shopping
-            Task { await ShoppingActivity.startIfNeeded() }
-        }
-        sheet = .shopping
-    }
-
-    func changeShopping(_ change: (inout ShoppingSession) -> Void) {
-        guard var record = shopping else { return }
-        change(&record.session)
-        shopping = record
-        AppGroup.shopping = record
-        Task { await ShoppingActivity.sync() }
-    }
-
-    /// A Dynamic Island também muda as compras.
-    func reloadShopping() { shopping = AppGroup.shopping }
-
-    func finishShopping() async {
-        AppGroup.shopping = nil
-        shopping = nil
-        await ShoppingActivity.sync()
-    }
-
-    /// Abre o formulário preenchido. As compras só terminam quando ele é salvo.
-    func registerShopping(onCard: Bool) {
-        guard let session = shopping?.session, let data else { return }
-        if onCard {
-            sheet = .purchase(
-                PurchaseDraft(
-                    cards: data.cards, month: current, amount: session.total,
-                    description: session.summary),
-                fromShopping: true)
-        } else {
-            sheet = .entry(
-                EntryDraft(
-                    kind: .expense, month: current, amount: session.total,
-                    description: session.summary, category: .groceries, balances: balances),
-                fromShopping: true)
         }
     }
 }
