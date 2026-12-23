@@ -9,11 +9,12 @@ public struct Finances: Codable, Sendable, Equatable {
     public var receivables: [Receivable]
     public var limits: [SpendingLimit]
     public var salary: Salary?
+    public var photos: [Photo]
 
     public init(
         cards: [Card] = [], purchases: [Purchase] = [], monthlyExpenses: [MonthlyExpense] = [],
         entries: [Entry] = [], receivables: [Receivable] = [], limits: [SpendingLimit] = [],
-        salary: Salary? = nil
+        salary: Salary? = nil, photos: [Photo] = []
     ) {
         self.cards = cards
         self.purchases = purchases
@@ -22,6 +23,20 @@ public struct Finances: Codable, Sendable, Equatable {
         self.receivables = receivables
         self.limits = limits
         self.salary = salary
+        self.photos = photos
+    }
+
+    /// Os dados guardados por uma versão anterior do app ainda não têm fotos.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        cards = try values.decode([Card].self, forKey: .cards)
+        purchases = try values.decode([Purchase].self, forKey: .purchases)
+        monthlyExpenses = try values.decode([MonthlyExpense].self, forKey: .monthlyExpenses)
+        entries = try values.decode([Entry].self, forKey: .entries)
+        receivables = try values.decode([Receivable].self, forKey: .receivables)
+        limits = try values.decode([SpendingLimit].self, forKey: .limits)
+        salary = try values.decodeIfPresent(Salary.self, forKey: .salary)
+        photos = try values.decodeIfPresent([Photo].self, forKey: .photos) ?? []
     }
 
     public func month(_ month: Month, current: Month) -> MonthReport {

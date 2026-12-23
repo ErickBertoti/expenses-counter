@@ -208,6 +208,7 @@ private struct PurchasePanel: View {
     let month: Month
     let edit: () -> Void
     let toggle: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dynamicTypeSize) private var size
     @State private var showsDetails = false
 
@@ -215,7 +216,7 @@ private struct PurchasePanel: View {
         let purchase = row.purchase
         Panel {
             AdaptiveRow(alignment: .firstTextBaseline) {
-                Text(purchase.description).font(.headline)
+                PhotoLabel(purchase.description, hasPhoto: model.withPhotos.contains(row.id)).font(.headline)
                 Spacer()
                 Tag(text: status.text, color: status.color)
             }
@@ -247,6 +248,8 @@ private struct PurchasePanel: View {
                 detail("Valor total", Money.format(purchase.totalCents))
                 detail("Data da compra", CivilDate.label(purchase.purchaseDate))
                 detail("1ª parcela", purchase.firstMonth.label)
+                let photos = model.photos(of: row.id)
+                if !photos.isEmpty { PhotoStrip(photos: photos) }
             }
         }
         .opacity(purchase.isDisabled ? 0.7 : 1)

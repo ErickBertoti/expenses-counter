@@ -229,7 +229,7 @@ private struct MovementRow: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.description ?? "Lançamento").fontWeight(.medium).lineLimit(1)
-                    Text(detail).font(.callout).foregroundStyle(.mutedInk).lineLimit(1)
+                    PhotoLabel(detail, hasPhoto: model.withPhotos.contains(entry.id)).font(.callout).foregroundStyle(.mutedInk).lineLimit(1)
                 }
                 Spacer()
                 Text((entry.kind == .income ? "+" : "") + Money.format(entry.flow))
@@ -261,6 +261,7 @@ struct EntryMenu: ViewModifier {
     let entry: Entry
     @Environment(AppModel.self) private var model
     @State private var confirmsDelete = false
+    @State private var openPhoto: PhotoItem?
     @State private var problem: String?
 
     private var name: String {
@@ -275,8 +276,12 @@ struct EntryMenu: ViewModifier {
         content
             .contextMenu {
                 Button("Editar…", systemImage: "pencil") { model.edit(entry) }
+                if let photo = model.photos(of: entry.id).first {
+                    Button("Ver foto", systemImage: "photo") { openPhoto = photo }
+                }
                 Button("Excluir…", systemImage: "trash", role: .destructive) { confirmsDelete = true }
             }
+            .sheet(item: $openPhoto) { PhotoViewer(photos: model.photos(of: entry.id), first: $0.id) }
             .confirmationDialog(
                 "Excluir “\(name)”?", isPresented: $confirmsDelete
             ) {

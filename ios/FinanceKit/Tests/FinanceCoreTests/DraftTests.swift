@@ -250,3 +250,43 @@ struct DayTests {
         #expect(CivilDate.dayLabel("2025-12-17", today: "2026-12-22").hasSuffix("de 2025"))
     }
 }
+
+struct PhotoTests {
+    private let saved = [
+        Photo(id: "a", entryID: "gasto"), Photo(id: "b", purchaseID: "compra"),
+        Photo(id: "c", entryID: "gasto"),
+    ]
+
+    @Test func aFormKnowsWhatChanged() {
+        var draft = PhotoDraft(Finances(photos: saved).photos(of: "gasto"))
+        #expect(draft.saved.map(\.id) == ["a", "c"])
+        let original = draft
+        draft.add(Data([1]))
+        draft.add(Data([1]))
+        #expect(draft != original && Set(draft.added.map(\.id)).count == 2)
+        // A que nem foi enviada só sai da lista. A já salva precisa ser apagada.
+        for photo in draft.added { draft.remove(photo.id) }
+        #expect(draft == original)
+        draft.remove("a")
+        draft.remove("b")
+        #expect(draft.saved.map(\.id) == ["c"] && draft.removed == ["a"] && !draft.isEmpty)
+    }
+
+    @Test func savingWaitsForThePhoto() throws {
+        var draft = EntryDraft(
+            kind: .expense, month: december, amount: 100, description: "Feira", category: .groceries,
+            balances: [], now: now)
+        draft.photos.preparing = 1
+        #expect(throws: FormError("Espere a foto terminar de abrir.")) { try draft.change(now: now) }
+        draft.photos.preparing = 0
+        _ = try draft.change(now: now)
+    }
+
+    /// O app abre com os dados que a versão anterior deixou no aparelho.
+    @Test func readsDataFromBeforePhotos() throws {
+        let old = #"{"cards":[],"purchases":[],"monthlyExpenses":[],"entries":[],"receivables":[],"limits":[]}"#
+        #expect(try JSONDecoder().decode(Finances.self, from: Data(old.utf8)) == Finances())
+        let data = Finances(photos: saved)
+        #expect(try JSONDecoder().decode(Finances.self, from: JSONEncoder().encode(data)) == data)
+    }
+}

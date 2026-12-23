@@ -182,6 +182,7 @@ struct BalancesPanel: View {
 struct MovementLabel: View {
     let movement: MonthSummary.Movement
     let cardNames: [String: String]
+    @Environment(AppModel.self) private var model
 
     private var entry: Entry { movement.entry }
 
@@ -189,7 +190,9 @@ struct MovementLabel: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(entry.description ?? entry.cardID.flatMap { cardNames[$0] } ?? "Cartão")
                 .fontWeight(.medium)
-            Text("\(Clock.shortLabel(entry.occurredAt)) · \(kind)")
+            PhotoLabel(
+                "\(Clock.shortLabel(entry.occurredAt)) · \(kind)", hasPhoto: model.withPhotos.contains(entry.id)
+            )
                 .font(.small)
                 .foregroundStyle(.mutedInk)
             if movement.own < entry.amountCents {
