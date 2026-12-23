@@ -24,6 +24,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Para fotografar notas e comprovantes das suas compras.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Para salvar nas suas fotos a imagem do resumo do mês.</string>
 	<key>NSSupportsLiveActivities</key>

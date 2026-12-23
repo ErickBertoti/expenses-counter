@@ -20,7 +20,7 @@
   "realtime": { "enabled": false },
   "studio": { "enabled": false },
   "local_smtp": { "enabled": true, "port": 54324 },
-  "storage": { "enabled": false },
+  "storage": { "enabled": true },
   "edge_runtime": { "enabled": false },
   "analytics": { "enabled": false },
   "auth": {

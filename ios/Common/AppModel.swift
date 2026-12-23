@@ -38,6 +38,8 @@ final class AppModel {
     private(set) var data: Finances?
     private(set) var report: MonthReport?
     private(set) var receivables: ReceivablesSummary?
+    /// Os gastos e compras que têm foto.
+    private(set) var withPhotos: Set<String> = []
     private(set) var updatedAt: Date?
     /// Por que os dados na tela podem estar desatualizados.
     private(set) var loadProblem: String?
@@ -53,6 +55,9 @@ final class AppModel {
     }
     private(set) var current: Month
     private var latestLoad = 0
+    private var checkedFiles = false
+    /// Só na memória. Nenhuma foto fica guardada no aparelho.
+    private let photoCache = NSCache<NSString, NSData>()
     private var pendingLink: AppLink?
 
     let service: FinanceService
@@ -109,6 +114,10 @@ final class AppModel {
         data = nil
         report = nil
         receivables = nil
+        withPhotos = []
+        photoCache.removeAllObjects()
+        // As versões sem fotos deixavam aqui respostas do Supabase.
+        URLCache.shared.removeAllCachedResponses()
         updatedAt = nil
         loadProblem = nil
         isSignedIn = false
@@ -155,12 +164,17 @@ final class AppModel {
         }
         await resume()
         await refresh()
+        if !checkedFiles, loadProblem == nil {
+            checkedFiles = true
+            try? await service.deleteUnusedFiles()
+        }
     }
 
     private func rebuild() {
         guard let data else { return }
         report = data.month(month, current: current)
         receivables = data.receivablesSummary
+        withPhotos = Set(data.photos.compactMap(\.ownerID))
         openPendingLink()
     }
 
@@ -179,6 +193,22 @@ final class AppModel {
         savedCount += 1
         await refresh()
         return nil
+    }
+
+    // MARK: Fotos
+
+    func photos(of ownerID: String) -> [PhotoItem] {
+        withPhotos.contains(ownerID)
+            ? (data?.photos(of: ownerID) ?? []).map { PhotoItem(id: $0.id) } : []
+    }
+
+    func jpeg(of photo: PhotoItem) async throws -> Data {
+        if let jpeg = photo.jpeg { return jpeg }
+        let key = photo.id as NSString
+        if let saved = photoCache.object(forKey: key) { return saved as Data }
+        let jpeg = try await service.photo(photo.id)
+        photoCache.setObject(jpeg as NSData, forKey: key, cost: jpeg.count)
+        return jpeg
     }
 
     // MARK: Formulários
@@ -216,7 +246,9 @@ final class AppModel {
     func edit(_ purchase: Purchase) {
         guard let data else { return }
         sheet = .purchase(
-            PurchaseDraft(editing: purchase, cards: data.cards, receivables: data.receivables))
+            PurchaseDraft(
+                editing: purchase, cards: data.cards, receivables: data.receivables,
+                photos: data.photos(of: purchase.id)))
     }
     /// Uma divisão é editada onde nasceu; uma cobrança avulsa, nela mesma.
     func edit(_ item: ReceivablesSummary.Item) {

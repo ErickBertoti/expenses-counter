@@ -12,7 +12,9 @@ struct PurchasesTable: View {
     var body: some View {
         Table(rows, selection: $selection, sortOrder: $order) {
             TableColumn("Compra", sortUsing: ColumnOrder(.name)) { row in
-                Text(row.purchase.description).fontWeight(.medium).modifier(Cell(row: row))
+                PhotoLabel(row.purchase.description, hasPhoto: model.withPhotos.contains(row.id))
+                    .fontWeight(.medium)
+                    .modifier(Cell(row: row))
             }
             .width(min: 120, ideal: 140)
             TableColumn("Cartão", sortUsing: ColumnOrder(.card)) { row in
@@ -166,6 +168,11 @@ struct PurchaseDetails: View {
                 if let notes = purchase.notes {
                     Divider()
                     Text(notes).textSelection(.enabled)
+                }
+                let photos = model.photos(of: row.id)
+                if !photos.isEmpty {
+                    Divider()
+                    PhotoStrip(photos: photos)
                 }
                 HStack {
                     Button("Editar…") { model.edit(purchase) }

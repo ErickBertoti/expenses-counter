@@ -62,6 +62,15 @@ Native SwiftUI apps for iPhone and Mac live in [`ios`](ios). They talk to Supaba
 - **Fatura vence hoje:** a notification at 9:00 on a card's due day. It does not show the amount.
 - Data is fetched when the app opens or comes to the front, when the Mac wakes and every 15 minutes.
 
+### Photos
+
+An expense or card purchase can have photos, such as a store receipt, added in its form. On iPhone they come from the document scanner, the camera or the photo library; on a Mac, from a file, the Fotos app or by dragging.
+
+- The apps need the [photos](supabase/migrations/20261223164403_photos.sql) migration. The site works with or without it.
+- The files live only in a private Supabase Storage bucket, in a folder that only their owner can reach. The apps keep them in memory while in use and never write them to disk.
+- Before uploading, each photo is reduced to 3 megapixels and loses its camera data, including the location.
+- Deleting an expense or removing a photo deletes the file. The site does not show photos: deleting an expense there leaves the file, which the apps delete the next time they start.
+
 The apps share the panels and forms in `ios/Common`. Screens that belong to one of them are in `ios/App` and `ios/Mac`.
 
 ### Shared rules
@@ -100,7 +109,7 @@ You need macOS 26 and the same private settings. Choose the **Despesas Mac** sch
 The **(teste local)** schemes only talk to a Supabase running on your computer, with the fictional account in [`supabase/seed.sql`](supabase/seed.sql). It needs Docker.
 
 ```bash
-npx supabase start -x studio,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
+npx supabase start -x studio,realtime,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
 ```
 
 Copy the publishable key it prints to `LOCAL_SUPABASE_PUBLISHABLE_KEY` in `Local.xcconfig`. The same key also turns on the tests that write to the local database:
@@ -119,7 +128,7 @@ LOCAL_SUPABASE_KEY=sb_publishable_... swift test --package-path ios/FinanceKit
 
 ## Tech stack
 
-Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth and PostgreSQL) · Zod · Vitest · Vercel · SwiftUI · Swift Charts · WidgetKit · ActivityKit
+Next.js 16 · React 19 · TypeScript · Tailwind CSS · shadcn/ui · Recharts · Supabase (Auth, PostgreSQL and Storage) · Zod · Vitest · Vercel · SwiftUI · Swift Charts · WidgetKit · ActivityKit
 
 ## Running locally
 

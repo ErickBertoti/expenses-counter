@@ -233,6 +233,76 @@ struct LocalSupabaseTests {
         #expect(try await service.load() == before)
     }
 
+    @Test func photosFollowTheirExpenseOrPurchase() async throws {
+        let service = try await service()
+        let before = try await service.load()
+        let user = try await service.client.auth.session.user.id.uuidString.lowercased()
+        let bucket = service.client.storage.from("photos")
+        func files() async throws -> Set<String> {
+            Set(try await bucket.list(path: user).map { String($0.name.dropLast(4)) })
+        }
+        let filesBefore = try await files()
+        let name = "Teste \(UUID())"
+
+        // Se salvar falhar depois do envio, tentar de novo não duplica nada.
+        var photos = PhotoDraft()
+        photos.add(Data("primeira".utf8))
+        photos.add(Data("segunda".utf8))
+        let ids = photos.added.map(\.id)
+        #expect(await message { try await service.apply(expense(name, cents: -1), photos: photos) } != nil)
+        #expect(try await service.load() == before)
+        try await service.apply(expense(name), photos: photos)
+        var data = try await service.load()
+        let entry = try #require(data.entries.first { $0.description == name })
+        #expect(data.photos(of: entry.id).map(\.id) == ids)
+        #expect(try await service.photo(ids[1]) == Data("segunda".utf8))
+
+        // Um formulário aberto antes não apaga a foto que outro aparelho colocou.
+        let old = PhotoDraft(data.photos(of: entry.id))
+        var other = old
+        other.add(Data("terceira".utf8))
+        try await service.apply(expense(name, id: entry.id), photos: other)
+        var mine = old
+        mine.remove(ids[0])
+        try await service.apply(expense(name, id: entry.id), photos: mine)
+        // Salvar sem falar de fotos, como o site faz, também deixa todas no lugar.
+        try await service.client.rpc(
+            "save_entry",
+            params: [
+                "p_id": .string(entry.id), "p_kind": "expense", "p_occurred_at": .string(entry.occurredAt),
+                "p_included": false, "p_amount_cents": 100, "p_description": .string(name),
+                "p_category": "Lazer", "p_parts": [],
+            ] as JSONObject
+        ).execute()
+        data = try await service.load()
+        let left = [ids[1], other.added[0].id]
+        #expect(data.photos(of: entry.id).map(\.id) == left)
+        #expect(try await files() == filesBefore.union(left))
+
+        try await service.apply(.deleteEntry(id: entry.id))
+        #expect(try await service.load() == before)
+        #expect(try await files() == filesBefore)
+
+        var purchase = PurchaseDraft(cards: before.cards, month: Clock.month())
+        purchase.description = name
+        purchase.amount = "50"
+        purchase.photos.add(Data("nota".utf8))
+        let note = purchase.photos.added[0].id
+        try await service.save(purchase.change(), photos: purchase.photos)
+        data = try await service.load()
+        let saved = try #require(data.purchases.first { $0.description == name })
+        #expect(data.photos(of: saved.id).map(\.id) == [note])
+
+        // Excluir por fora do app deixa o arquivo. Ele só some depois de um tempo, para não apagar
+        // o que outro aparelho está enviando agora.
+        try await service.client.from("purchases").delete().eq("id", value: saved.id).execute()
+        try await service.deleteUnusedFiles()
+        #expect(try await files() == filesBefore.union([note]))
+        try await service.deleteUnusedFiles(olderThan: -60)
+        #expect(try await files() == Set(before.photos.map(\.id)))
+        #expect(try await service.load() == before)
+    }
+
     @Test func cardsFromStartToFinish() async throws {
         let service = try await service()
         let before = try await service.load()

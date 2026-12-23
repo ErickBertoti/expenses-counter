@@ -16,7 +16,7 @@ struct EntryEditor: View {
 
     var body: some View {
         EditorSheet(title: title, hasChanges: draft != original) {
-            try await model.service.apply(draft.change())
+            try await model.service.apply(draft.change(), photos: draft.photos)
             #if os(iOS)
             if fromShopping { await model.finishShopping() }
             #endif
@@ -48,6 +48,7 @@ struct EntryEditor: View {
                     people: model.data?.receivables.knownPeople ?? [])
             }
             if draft.kind != .limit { when }
+            if draft.isDaily { PhotosSection(photos: $draft.photos) }
             if draft.kind == .payment {
                 Section { Toggle("Quitar mesmo se pagar menos que o previsto", isOn: $draft.settles) }
             }
@@ -210,7 +211,7 @@ struct PurchaseEditor: View {
             title: draft.purchaseID == nil ? "Nova compra" : "Editar compra",
             hasChanges: draft != original
         ) {
-            try await model.service.save(draft.change())
+            try await model.service.save(draft.change(), photos: draft.photos)
             #if os(iOS)
             if fromShopping { await model.finishShopping() }
             #endif
@@ -262,6 +263,7 @@ struct PurchaseEditor: View {
             Section {
                 TextField("Observações (opcional)", text: $draft.notes, axis: .vertical).lineLimit(2...5)
             }
+            PhotosSection(photos: $draft.photos)
         }
     }
 

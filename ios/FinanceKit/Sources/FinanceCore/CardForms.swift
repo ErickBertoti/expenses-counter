@@ -34,6 +34,7 @@ public struct PurchaseDraft: Hashable, Sendable, Identifiable {
     public var amount: String
     public var notes: String
     public var split: SplitDraft
+    public var photos: PhotoDraft
 
     private var cards: [Card]
     /// Depois que o mês é escolhido à mão, cartão e data deixam de mudá-lo.
@@ -53,11 +54,14 @@ public struct PurchaseDraft: Hashable, Sendable, Identifiable {
         self.amount = amount.map(Money.input) ?? ""
         notes = ""
         split = SplitDraft()
+        photos = PhotoDraft()
         monthWasEdited = false
         applySuggestion()
     }
 
-    public init(editing purchase: Purchase, cards: [Card], receivables: [Receivable]) {
+    public init(
+        editing purchase: Purchase, cards: [Card], receivables: [Receivable], photos: [Photo] = []
+    ) {
         purchaseID = purchase.id
         self.cards = cards
         description = purchase.description
@@ -69,6 +73,7 @@ public struct PurchaseDraft: Hashable, Sendable, Identifiable {
         notes = purchase.notes ?? ""
         split = SplitDraft(
             parts: receivables.filter { $0.purchaseID == purchase.id }, total: purchase.totalCents)
+        self.photos = PhotoDraft(photos)
         monthWasEdited = false
     }
 
@@ -120,6 +125,7 @@ public struct PurchaseDraft: Hashable, Sendable, Identifiable {
         }
         let resolved = split.resolve(total: cents)
         if let error = resolved.error { throw FormError(error) }
+        try photos.check()
         return PurchaseChange(
             id: purchaseID, cardID: cardID, description: description, purchaseDate: purchaseDate,
             firstMonth: firstMonth, installmentCount: installmentCount, totalCents: cents,

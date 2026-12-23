@@ -25,9 +25,12 @@ public final class FinanceService: Sendable {
     }
 
     init(url: URL, key: String, storage: any AuthLocalStorage) {
+        // Sem cache em disco: uma foto aberta não fica guardada no aparelho.
         client = SupabaseClient(
             supabaseURL: url, supabaseKey: key,
-            options: .init(auth: .init(storage: storage, emitLocalSessionAsInitialSession: true)))
+            options: .init(
+                auth: .init(storage: storage, emitLocalSessionAsInitialSession: true),
+                global: .init(session: URLSession(configuration: .ephemeral))))
     }
 
     // MARK: Sessão
@@ -74,6 +77,7 @@ public final class FinanceService: Sendable {
             "monthly_expenses", user, by: [("start_month", true), ("created_at", false)])
         async let entries: [Entry] = pages("account_entries", user, by: [("occurred_at", true)])
         async let receivables: [Receivable] = pages("receivables", user, by: [])
+        async let photos: [Photo] = pages("photos", user, by: [("created_at", true)])
         async let limits: [SpendingLimit] = client.from("spending_limits")
             .select("month,amount_cents").eq("user_id", value: user).order("month").execute().value
         // Busca de novo, porque o salário pode ter mudado no site.
@@ -81,7 +85,7 @@ public final class FinanceService: Sendable {
         return try await Finances(
             cards: cards, purchases: purchases, monthlyExpenses: monthly, entries: entries,
             receivables: receivables, limits: limits,
-            salary: Salary(metadata: account.userMetadata))
+            salary: Salary(metadata: account.userMetadata), photos: photos)
     }
 
     /// Lê além do limite de linhas por consulta. A ordem termina no id para nenhuma se perder.
@@ -102,9 +106,11 @@ public final class FinanceService: Sendable {
 
     // MARK: Meus gastos e A receber
 
-    public func apply(_ change: AccountChange) async throws {
+    /// As fotos só valem para uma entrada ou saída.
+    public func apply(_ change: AccountChange, photos: PhotoDraft = .init()) async throws {
+        try await upload(photos.added)
         do {
-            guard try await write(change) else { throw ServiceError.failed }
+            guard try await write(change, photos) else { throw ServiceError.failed }
         } catch let error as PostgrestError {
             switch (error.code, change) {
             case ("23505", _):
@@ -118,10 +124,11 @@ public final class FinanceService: Sendable {
                 throw ServiceError.failed
             }
         }
+        await deleteFiles(photos.removed)
     }
 
     /// Falso quando nenhuma linha mudou.
-    private func write(_ change: AccountChange) async throws -> Bool {
+    private func write(_ change: AccountChange, _ photos: PhotoDraft) async throws -> Bool {
         let user = try await userID()
         switch change {
         case .balance(let id?, let time, let cents):
@@ -133,7 +140,7 @@ public final class FinanceService: Sendable {
                 ["kind": "balance", "occurred_at": .string(time), "amount_cents": .integer(cents)])
 
         case .entry(let id, let kind, let moment, let cents, let description, let category, let parts):
-            // Uma transação só, para um gasto nunca ficar salvo sem a divisão.
+            // Uma transação só, para um gasto nunca ficar salvo sem a divisão ou as fotos.
             try await client.rpc(
                 "save_entry",
                 params: [
@@ -141,6 +148,8 @@ public final class FinanceService: Sendable {
                     "p_occurred_at": .string(moment.time), "p_included": .bool(moment.included),
                     "p_amount_cents": .integer(cents), "p_description": .string(description),
                     "p_category": .string(category.rawValue), "p_parts": .parts(parts),
+                    "p_added_photos": .ids(photos.added.map(\.id)),
+                    "p_removed_photos": .ids(photos.removed),
                 ] as JSONObject
             ).execute()
             return true
@@ -173,8 +182,12 @@ public final class FinanceService: Sendable {
                     .eq("id", value: id).eq("user_id", value: user).eq("kind", value: "payment"))
 
         case .deleteEntry(let id):
-            return try await changed(
+            let photos: [ID] = try await client.from("photos").select("id")
+                .eq("user_id", value: user).eq("entry_id", value: id).execute().value
+            let deleted = try await changed(
                 client.from("account_entries").delete().eq("user_id", value: user).eq("id", value: id))
+            if deleted { await deleteFiles(photos.map(\.id)) }
+            return deleted
 
         case .limit(let month, let cents):
             return try await changed(
@@ -276,8 +289,9 @@ public final class FinanceService: Sendable {
 
     // MARK: Compras e mensalidades
 
-    public func save(_ purchase: PurchaseChange) async throws {
+    public func save(_ purchase: PurchaseChange, photos: PhotoDraft = .init()) async throws {
         _ = try await userID()
+        try await upload(photos.added)
         do {
             try await client.rpc(
                 "save_purchase",
@@ -289,6 +303,8 @@ public final class FinanceService: Sendable {
                     "p_installment_count": .integer(purchase.installmentCount),
                     "p_total_amount_cents": .integer(purchase.totalCents),
                     "p_notes": .optional(purchase.notes), "p_parts": .parts(purchase.parts),
+                    "p_added_photos": .ids(photos.added.map(\.id)),
+                    "p_removed_photos": .ids(photos.removed),
                 ] as JSONObject
             ).execute()
         } catch let error as PostgrestError where error.code == "23503" {
@@ -300,6 +316,7 @@ public final class FinanceService: Sendable {
         } catch is PostgrestError {
             throw ServiceError.failed
         }
+        await deleteFiles(photos.removed)
     }
 
     public func save(_ expense: MonthlyExpenseChange) async throws {
@@ -334,6 +351,58 @@ public final class FinanceService: Sendable {
         } catch is PostgrestError {
             throw ServiceError.failed
         }
+    }
+
+    // MARK: Fotos
+
+    private var files: StorageFileApi { client.storage.from("photos") }
+
+    private func file(_ id: String) async throws -> String { "\(try await userID())/\(id).jpg" }
+
+    /// A imagem, direto do Supabase.
+    public func photo(_ id: String) async throws -> Data {
+        try await files.download(path: file(id))
+    }
+
+    /// Os arquivos vão antes do registro, para um gasto nunca apontar para uma foto que não chegou.
+    private func upload(_ photos: [PhotoDraft.New]) async throws {
+        for photo in photos {
+            do {
+                _ = try await files.upload(
+                    file(photo.id), data: photo.jpeg, options: .init(contentType: "image/jpeg"))
+            } catch let error as StorageError where error.error == "Duplicate" {
+                // Já tinha chegado em uma tentativa anterior de salvar.
+            } catch is StorageError {
+                throw ServiceError(message: "Não foi possível enviar a foto. Tente de novo ou salve sem ela.")
+            }
+        }
+    }
+
+    /// Se falhar, `deleteUnusedFiles` apaga depois. O registro já foi salvo.
+    private func deleteFiles(_ ids: [String]) async {
+        guard !ids.isEmpty, let user = try? await userID() else { return }
+        _ = try? await files.remove(paths: ids.map { "\(user)/\($0).jpg" })
+    }
+
+    /// Apaga os arquivos sem registro: um gasto excluído no site leva o registro da foto, mas não
+    /// o arquivo. Os da última hora ficam, porque podem ser de um formulário sendo salvo agora.
+    public func deleteUnusedFiles(olderThan age: TimeInterval = 3600) async throws {
+        let user = try await userID()
+        var old: [String] = []
+        let size = 1000
+        var offset = 0
+        while true {
+            let page = try await files.list(path: user, options: .init(limit: size, offset: offset))
+            old += page.filter { $0.createdAt.map { -$0.timeIntervalSinceNow > age } ?? false }.map(\.name)
+            offset += page.count
+            if page.count < size { break }
+        }
+        guard !old.isEmpty else { return }
+        // Os registros são lidos depois dos arquivos, então toda foto em uso aparece aqui.
+        let photos: [Photo] = try await pages("photos", user, by: [])
+        let used = Set(photos.map { "\($0.id).jpg" })
+        let unused = old.filter { !used.contains($0) }
+        if !unused.isEmpty { _ = try await files.remove(paths: unused.map { "\(user)/\($0)" }) }
     }
 
     // MARK: Gestão de cartões
@@ -461,6 +530,8 @@ extension AccountChange.Moment {
 extension AnyJSON {
     /// As funções do banco exigem todos os parâmetros, então o vazio vai como `null`.
     fileprivate static func optional(_ text: String?) -> AnyJSON { text.map(AnyJSON.string) ?? .null }
+
+    fileprivate static func ids(_ ids: [String]) -> AnyJSON { .array(ids.map(AnyJSON.string)) }
 
     fileprivate static func parts(_ parts: [SplitPart]) -> AnyJSON {
         .array(

@@ -57,6 +57,7 @@ public struct EntryDraft: Hashable, Sendable, Identifiable {
     public var description: String
     public var category: Category?
     public var split: SplitDraft
+    public var photos: PhotoDraft
     public var settles: Bool
     public var included: Bool
 
@@ -71,7 +72,7 @@ public struct EntryDraft: Hashable, Sendable, Identifiable {
         kind: Kind, month: Month, entry: Entry? = nil, amount: Int? = nil, description: String? = nil,
         category: Category? = nil, cardID: String? = nil, receipt: Receipt? = nil,
         inheritsLimit: Bool = false, balances: [Entry], receivables: [Receivable] = [],
-        now: Date = .now
+        photos: [Photo] = [], now: Date = .now
     ) {
         let amount = entry?.amountCents ?? amount
         self.kind = kind
@@ -83,6 +84,7 @@ public struct EntryDraft: Hashable, Sendable, Identifiable {
             ?? entry?.receivableID.map { .init(receivableID: $0, label: entry?.description ?? "") }
         self.inheritsLimit = inheritsLimit
         self.balances = balances
+        self.photos = PhotoDraft(photos)
         self.amount = amount.map(Money.input) ?? ""
         self.description = entry?.description ?? description ?? ""
         self.category = entry?.category ?? category
@@ -111,7 +113,7 @@ public struct EntryDraft: Hashable, Sendable, Identifiable {
             }
         return EntryDraft(
             kind: kind, month: month, entry: entry, balances: data.balances,
-            receivables: data.receivables)
+            receivables: data.receivables, photos: data.photos(of: entry.id))
     }
 
     public var isEditing: Bool { entry != nil || (kind == .limit && hadAmount) }
@@ -175,6 +177,7 @@ public struct EntryDraft: Hashable, Sendable, Identifiable {
         guard let category else { throw FormError("Escolha a categoria.") }
         let resolved = split.resolve(total: cents)
         if kind == .expense, let error = resolved.error { throw FormError(error) }
+        try photos.check()
         return .entry(
             id: entry?.id, kind: kind == .expense ? .expense : .income, moment: moment, cents: cents,
             description: description, category: category, parts: kind == .expense ? resolved.parts : [])
