@@ -179,6 +179,22 @@ struct SimulationTests {
         #expect(draft.startMonth == december + 4 && draft.firstMonth == december + 1)
     }
 
+    @Test func anOpenSimulationFollowsTheCards() {
+        var draft = draft(data())
+        var changed = blue
+        changed.closingDay = 28
+        changed.dueDay = 30
+        draft.update([changed, green, old])
+        #expect(draft.cardID == "azul" && draft.firstMonth == december && draft.startMonth == december)
+        // Arquivado enquanto a simulação estava aberta.
+        changed.isArchived = true
+        draft.update([changed, green, old])
+        #expect(draft.cardID == "verde" && draft.monthly.cardID == "verde")
+        #expect(draft.amount == "1.000,00")
+        draft.update([])
+        #expect(draft.cardID.isEmpty)
+    }
+
     @Test func staysFastWithYearsOfData() throws {
         var data = data(salary: Salary(amountCents: 450_000, day: 31))
         for index in 0..<400 {

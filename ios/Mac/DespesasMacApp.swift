@@ -17,6 +17,8 @@ struct DespesasMacApp: App {
                 if delegate.model.isSignedIn { MainWindow() } else { LoginPage() }
             }
             .modifier(AppStyle(model: delegate.model, browser: browser))
+            // A simulação usa os cartões da conta que saiu.
+            .onChange(of: delegate.model.isSignedIn) { browser.simulation = nil }
         }
         .defaultSize(width: 1180, height: 780)
         .windowResizability(.contentMinSize)

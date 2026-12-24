@@ -65,6 +65,12 @@ public struct SimulationDraft: Hashable, Sendable {
         set { monthly.endMonth = newValue }
     }
     public mutating func useSuggestion() { purchase.useSuggestion() }
+
+    /// Uma simulação que fica aberta acompanha os cartões criados, mudados ou arquivados.
+    public mutating func update(_ cards: [Card]) {
+        purchase.update(cards.selectable(including: nil))
+        cardID = purchase.cardID
+    }
 }
 
 /// Como os totais ficam com uma compra ou mensalidade que ainda não existe.
