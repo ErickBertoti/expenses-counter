@@ -197,19 +197,22 @@ struct DebtEditor: View {
 struct PurchaseEditor: View {
     @State var draft: PurchaseDraft
     let fromShopping: Bool
+    /// Fecha o formulário e o que estiver por baixo dele.
+    let afterSaving: (() -> Void)?
     private let original: PurchaseDraft
     @Environment(AppModel.self) private var model
 
-    init(draft: PurchaseDraft, fromShopping: Bool) {
+    init(draft: PurchaseDraft, fromShopping: Bool, afterSaving: (() -> Void)? = nil) {
         _draft = State(initialValue: draft)
         original = draft
         self.fromShopping = fromShopping
+        self.afterSaving = afterSaving
     }
 
     var body: some View {
         EditorSheet(
             title: draft.purchaseID == nil ? "Nova compra" : "Editar compra",
-            hasChanges: draft != original
+            hasChanges: draft != original, afterSaving: afterSaving
         ) {
             try await model.service.save(draft.change(), photos: draft.photos)
             #if os(iOS)
@@ -231,18 +234,7 @@ struct PurchaseEditor: View {
             }
             Section {
                 DayField(title: "Data da compra", day: draft.purchaseDate) { draft.setPurchaseDate($0) }
-                Stepper(value: $draft.installmentCount, in: 1...Installments.maxCount) {
-                    HStack {
-                        Text("Parcelas")
-                        Spacer()
-                        TextField("1", value: $draft.installmentCount, format: .number)
-                            .labelsHidden()
-                            .countKeyboard()
-                            .multilineTextAlignment(.trailing)
-                            .monospacedDigit()
-                            .accessibilityLabel("Número de parcelas")
-                    }
-                }
+                InstallmentsField(count: $draft.installmentCount)
                 MonthField(
                     title: "1ª parcela",
                     month: Binding(get: { draft.firstMonth }, set: { draft.setFirstMonth($0) }))
@@ -281,18 +273,20 @@ struct PurchaseEditor: View {
 
 struct MonthlyExpenseEditor: View {
     @State var draft: MonthlyExpenseDraft
+    let afterSaving: (() -> Void)?
     private let original: MonthlyExpenseDraft
     @Environment(AppModel.self) private var model
 
-    init(draft: MonthlyExpenseDraft) {
+    init(draft: MonthlyExpenseDraft, afterSaving: (() -> Void)? = nil) {
         _draft = State(initialValue: draft)
         original = draft
+        self.afterSaving = afterSaving
     }
 
     var body: some View {
         EditorSheet(
             title: draft.expenseID == nil ? "Nova mensalidade" : "Editar mensalidade",
-            hasChanges: draft != original
+            hasChanges: draft != original, afterSaving: afterSaving
         ) {
             try await model.service.save(draft.change())
         } fields: {
@@ -311,15 +305,7 @@ struct MonthlyExpenseEditor: View {
             }
             Section {
                 MonthField(title: "Mês inicial", month: $draft.startMonth)
-                Toggle(
-                    "Tem mês final",
-                    isOn: Binding(
-                        get: { draft.endMonth != nil },
-                        set: { draft.endMonth = $0 ? max(draft.startMonth, Clock.month()) : nil }))
-                if let end = draft.endMonth {
-                    MonthField(
-                        title: "Mês final", month: Binding(get: { end }, set: { draft.endMonth = $0 }))
-                }
+                EndMonthField(start: draft.startMonth, end: $draft.endMonth)
             }
             Section {
                 TextField("Observações (opcional)", text: $draft.notes, axis: .vertical).lineLimit(2...5)

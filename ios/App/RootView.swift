@@ -30,6 +30,7 @@ struct RootView: View {
                 case .card(let draft): CardEditor(draft: draft)
                 case .salary(let draft): SalaryEditor(draft: draft)
                 case .shopping: ShoppingView()
+                case .simulation: SimulationView(cards: model.data?.cards ?? [], current: model.current)
                 }
             }
             .tint(.brand)
@@ -148,6 +149,7 @@ private struct Screen<Content: View>: View {
                 }
                 Divider()
                 Button("Modo compras", systemImage: "cart", action: model.startShopping)
+                Button("Simular compra", systemImage: "plus.forwardslash.minus") { model.sheet = .simulation }
             }
             // O coral sumiria quando o menu cobre o cartão do saldo.
             .tint(.primary)

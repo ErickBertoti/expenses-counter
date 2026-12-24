@@ -62,6 +62,12 @@ Native SwiftUI apps for iPhone and Mac live in [`ios`](ios). They talk to Supaba
 - **Fatura vence hoje:** a notification at 9:00 on a card's due day. It does not show the amount.
 - Data is fetched when the app opens or comes to the front, when the Mac wakes and every 15 minutes.
 
+### Trying a purchase
+
+*Simular compra*, in the **+** menu on iPhone, shows what a card purchase or subscription would change before it exists: the card's bill, the month's total and what is left after the bills, month by month, and the same amount in other installment counts. Nothing is saved or sent. *Comprei, registrar* opens the normal form already filled in.
+
+The simulated item goes into a copy of the data in memory, and the usual calculations run on it ([`Simulation.swift`](ios/FinanceKit/Sources/FinanceCore/Simulation.swift)), so the result matches what the app would show after creating the record.
+
 ### Photos
 
 An expense or card purchase can have photos, such as a store receipt, added in its form. On iPhone they come from the document scanner, the camera or the photo library; on a Mac, from a file, the Fotos app or by dragging.

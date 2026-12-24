@@ -16,7 +16,7 @@ final class AppModel {
         case card(CardDraft)
         case salary(SalaryDraft)
         #if os(iOS)
-        case shopping
+        case shopping, simulation
         #endif
 
         var id: AnyHashable {
@@ -29,6 +29,7 @@ final class AppModel {
             case .salary(let draft): draft.id
             #if os(iOS)
             case .shopping: "compras"
+            case .simulation: "simulação"
             #endif
             }
         }
