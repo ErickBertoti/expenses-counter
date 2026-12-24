@@ -64,7 +64,7 @@ Native SwiftUI apps for iPhone and Mac live in [`ios`](ios). They talk to Supaba
 
 ### Trying a purchase
 
-*Simular compra*, in the **+** menu on iPhone, shows what a card purchase or subscription would change before it exists: the card's bill, the month's total and what is left after the bills, month by month, and the same amount in other installment counts. Nothing is saved or sent. *Comprei, registrar* opens the normal form already filled in.
+*Simular compra*, in the **+** menu on iPhone and in the sidebar on a Mac (⌘4), shows what a card purchase or subscription would change before it exists: the card's bill, the month's total and what is left after the bills, month by month, and the same amount in other installment counts. Nothing is saved or sent. *Comprei, registrar* opens the normal form already filled in.
 
 The simulated item goes into a copy of the data in memory, and the usual calculations run on it ([`Simulation.swift`](ios/FinanceKit/Sources/FinanceCore/Simulation.swift)), so the result matches what the app would show after creating the record.
 

@@ -12,6 +12,7 @@ extension SimulationDraft.Kind {
 struct SimulationFields: View {
     @Binding var draft: SimulationDraft
     let cards: [Card]
+    var focusesAmount = true
 
     var body: some View {
         Section {
@@ -22,7 +23,8 @@ struct SimulationFields: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             AmountField(
-                title: draft.kind == .purchase ? "Valor total (R$)" : "Valor mensal (R$)", text: $draft.amount)
+                title: draft.kind == .purchase ? "Valor total (R$)" : "Valor mensal (R$)", text: $draft.amount,
+                focusesOnOpen: focusesAmount)
             if draft.kind == .purchase { InstallmentsField(count: $draft.installmentCount) }
             Picker("Cartão", selection: $draft.cardID) {
                 ForEach(cards) { Text($0.name).tag($0.id) }
@@ -59,6 +61,8 @@ struct SimulationFields: View {
 struct SimulationPanels: View {
     let simulation: Simulation
     @Binding var installmentCount: Int
+    /// Em uma janela larga, o mês a mês fica ao lado do resto.
+    var isWide = false
     /// Vazio acompanha o primeiro mês da simulação.
     @State private var chosen: Month?
 
@@ -70,14 +74,19 @@ struct SimulationPanels: View {
     private var focus: Binding<Month> { Binding(get: { month }, set: { chosen = $0 }) }
 
     var body: some View {
-        VStack(spacing: 16) {
-            SimulationSummary(simulation: simulation)
-            if let shortfall = simulation.shortfall {
-                ShortfallNotice(shortfall: shortfall, kind: simulation.kind)
-            }
-            EffectPanel(simulation: simulation, month: focus)
-            if !simulation.options.isEmpty {
-                OptionsPanel(simulation: simulation, count: $installmentCount)
+        let layout =
+            isWide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: 16))
+        layout {
+            VStack(spacing: 16) {
+                SimulationSummary(simulation: simulation)
+                if let shortfall = simulation.shortfall {
+                    ShortfallNotice(shortfall: shortfall, kind: simulation.kind)
+                }
+                EffectPanel(simulation: simulation, month: focus)
+                if !simulation.options.isEmpty {
+                    OptionsPanel(simulation: simulation, count: $installmentCount)
+                }
             }
             SimulatedMonths(simulation: simulation, month: focus)
         }
@@ -160,7 +169,8 @@ private struct EffectPanel: View {
                 step("Mês anterior", image: "chevron.left", by: -1)
                 step("Próximo mês", image: "chevron.right", by: 1)
             }
-            if size.isAccessibilitySize {
+            // Com letras maiores, três colunas não cabem no iPhone.
+            if size > .xLarge {
                 ForEach(rows(effect), id: \.name) { row in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.name).fontWeight(.semibold)
@@ -199,17 +209,16 @@ private struct EffectPanel: View {
                         )
                     Text(Money.format(row.change.before))
                         .foregroundStyle(.mutedInk)
-                        .lineLimit(1)
+                        .fixedSize()
                         .accessibilityHidden(true)
                     Text(Money.format(row.change.after))
                         .fontWeight(.semibold)
                         .foregroundStyle(row.change.after < 0 ? .danger : .ink)
-                        .lineLimit(1)
+                        .fixedSize()
                         .accessibilityHidden(true)
                 }
                 .font(.minor)
                 .monospacedDigit()
-                .minimumScaleFactor(0.8)
                 .contentTransition(.numericText())
             }
         }
@@ -381,7 +390,10 @@ private struct SimulatedMonths: View {
         .chartYScale(domain: .automatic(includesZero: true))
         .chartXAxis {
             AxisMarks { value in
-                if value.index.isMultiple(of: stride) { AxisValueLabel().foregroundStyle(.mutedInk) }
+                if value.index.isMultiple(of: stride), let label = value.as(String.self) {
+                    // Nas pontas, o espaço de uma barra estreita cortaria o nome.
+                    AxisValueLabel { Text(label).foregroundStyle(.mutedInk).fixedSize() }
+                }
             }
         }
         .chartYAxis {

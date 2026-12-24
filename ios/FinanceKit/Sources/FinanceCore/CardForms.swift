@@ -89,6 +89,12 @@ public struct PurchaseDraft: Hashable, Sendable, Identifiable {
         cards.append(card)
         setCard(card.id)
     }
+    /// Os cartões podem mudar com o formulário aberto.
+    mutating func update(_ cards: [Card]) {
+        self.cards = cards
+        if card == nil { cardID = (cards.first(where: \.isDefault) ?? cards.first)?.id ?? "" }
+        applySuggestion()
+    }
     public mutating func setPurchaseDate(_ date: String) {
         purchaseDate = date
         applySuggestion()

@@ -22,12 +22,15 @@ struct AppCommands: Commands {
             .disabled(model.data == nil || model.sheet != nil)
         }
         CommandGroup(after: .textEditing) {
-            Button("Buscar", action: browser.focusSearch).keyboardShortcut("f").disabled(model.data == nil)
+            Button("Buscar", action: browser.focusSearch)
+                .keyboardShortcut("f")
+                .disabled(model.data == nil || browser.area == .simulation)
         }
         CommandMenu("Ir") {
             Button("Meus gastos") { browser.place = .expenses }.keyboardShortcut("1")
             Button("Cartões") { browser.place = .cards }.keyboardShortcut("2")
             Button("A receber") { browser.place = .receivables }.keyboardShortcut("3")
+            Button("Simular compra") { browser.place = .simulation }.keyboardShortcut("4")
             Divider()
             Button("Mês anterior") { model.month = model.month + -1 }.keyboardShortcut("[")
             Button("Próximo mês") { model.month = model.month + 1 }.keyboardShortcut("]")
