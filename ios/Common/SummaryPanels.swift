@@ -332,7 +332,7 @@ struct TimelinePanel: View {
     private func reais(_ point: CardAnalytics.Point) -> Double { Double(point.totalCents) / 100 }
 
     /// "R$ 1.500", ou "R$ 15 mil" quando não caberia.
-    private static func axisLabel(_ amount: Double) -> String {
+    static func axisLabel(_ amount: Double) -> String {
         amount < 10_000
             ? "R$ " + amount.formatted(.number.precision(.fractionLength(0)))
             : "R$ " + (amount / 1000).formatted(.number.precision(.fractionLength(0...1))) + " mil"

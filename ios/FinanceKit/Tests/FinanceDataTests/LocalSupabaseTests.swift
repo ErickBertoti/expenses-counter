@@ -233,6 +233,44 @@ struct LocalSupabaseTests {
         #expect(try await service.load() == before)
     }
 
+    /// Simular não grava nada, e o resultado é o mesmo de criar o registro.
+    @Test func aSimulationMatchesTheRealRecord() async throws {
+        let service = try await service()
+        let before = try await service.load()
+        let current = Clock.month()
+        let name = "Teste \(UUID())"
+
+        func check(_ draft: SimulationDraft, save: () async throws -> Void) async throws {
+            let simulation = try Simulation(draft, in: before, current: current)
+            #expect(try await service.load() == before)
+            try await save()
+            let after = try await service.load()
+            for total in simulation.months {
+                let real = after.month(total.month, current: current)
+                let effect = simulation.effect(in: total.month)
+                #expect(total.after == real.breakdown.totalCents)
+                #expect(effect.total.after == real.breakdown.totalCents)
+                #expect(effect.afterBills?.after == real.summary.afterBills)
+                #expect(
+                    effect.invoice.after
+                        == real.summary.bills.first { $0.id == simulation.card.id }?.invoice.monthCents)
+            }
+        }
+
+        var draft = SimulationDraft(cards: before.cards, current: current)
+        draft.amount = "1.234,57"
+        draft.installmentCount = 7
+        draft.description = name
+        try await check(draft) { try await service.save(draft.purchase.change()) }
+        try await service.client.from("purchases").delete().eq("description", value: name).execute()
+
+        draft.kind = .monthly
+        draft.amount = "39,90"
+        try await check(draft) { try await service.save(draft.monthly.change()) }
+        try await service.client.from("monthly_expenses").delete().eq("description", value: name).execute()
+        #expect(try await service.load() == before)
+    }
+
     @Test func photosFollowTheirExpenseOrPurchase() async throws {
         let service = try await service()
         let before = try await service.load()

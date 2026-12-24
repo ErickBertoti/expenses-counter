@@ -5,6 +5,8 @@ import SwiftUI
 struct EditorSheet<Fields: View>: View {
     let title: String
     let hasChanges: Bool
+    /// No lugar de só fechar esta folha, quando ela abriu por cima de outra.
+    var afterSaving: (() -> Void)?
     let save: () async throws -> Void
     @ViewBuilder let fields: Fields
 
@@ -64,7 +66,8 @@ struct EditorSheet<Fields: View>: View {
         Task {
             problem = await model.save(write)
             busy = false
-            if problem == nil { dismiss() }
+            guard problem == nil else { return }
+            if let afterSaving { afterSaving() } else { dismiss() }
         }
     }
 }
@@ -130,30 +133,66 @@ struct MonthField: View {
     @Binding var month: Month
 
     var body: some View {
-        HStack {
+        AdaptiveRow {
             Text(title)
             Spacer()
-            Picker("Mês", selection: $month) {
-                ForEach(1...12, id: \.self) { number in
-                    let option = month + (number - month.number)
-                    Text(option.name).tag(option)
+            HStack {
+                Picker("Mês", selection: $month) {
+                    ForEach(1...12, id: \.self) { number in
+                        let option = month + (number - month.number)
+                        Text(option.name).tag(option)
+                    }
+                }
+                Picker("Ano", selection: $month) {
+                    let current = Clock.month()
+                    let years = min(current.year - 10, month.year)...max(current.year + 10, month.year)
+                    ForEach(years, id: \.self) { year in
+                        Text(String(year)).tag(month + (year - month.year) * 12)
+                    }
                 }
             }
             // Sem isto, "Dezembro" quebra em duas linhas.
             .fixedSize()
-            Picker("Ano", selection: $month) {
-                let current = Clock.month()
-                let years = min(current.year - 10, month.year)...max(current.year + 10, month.year)
-                ForEach(years, id: \.self) { year in
-                    Text(String(year)).tag(month + (year - month.year) * 12)
-                }
-            }
         }
         .labelsHidden()
         .pickerStyle(.menu)
         .tint(.mutedInk)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+}
+
+struct InstallmentsField: View {
+    @Binding var count: Int
+
+    var body: some View {
+        Stepper(value: $count, in: 1...Installments.maxCount) {
+            HStack {
+                Text("Parcelas").lineLimit(1).minimumScaleFactor(0.6)
+                Spacer()
+                TextField("1", value: $count, format: .number)
+                    .labelsHidden()
+                    .countKeyboard()
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .accessibilityLabel("Número de parcelas")
+            }
+        }
+    }
+}
+
+/// O fim de uma mensalidade, que pode não ter um.
+struct EndMonthField: View {
+    let start: Month
+    @Binding var end: Month?
+
+    var body: some View {
+        Toggle(
+            "Tem mês final",
+            isOn: Binding(get: { end != nil }, set: { end = $0 ? max(start, Clock.month()) : nil }))
+        if let month = end {
+            MonthField(title: "Mês final", month: Binding(get: { month }, set: { end = $0 }))
+        }
     }
 }
 
